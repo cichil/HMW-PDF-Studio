@@ -15,6 +15,9 @@ import type { MenuActionType } from '@/types/electron';
 import { WelcomeScreen } from '@/components/WelcomeScreen';
 import { DocumentTabsBar } from '@/components/DocumentTabsBar';
 import { TopToolbar } from '@/components/TopToolbar';
+import { FloatingEditDock } from '@/components/FloatingEditDock';
+import { FloatingBottomDock } from '@/components/FloatingBottomDock';
+import { CommandPaletteModal } from '@/components/CommandPaletteModal';
 import { SidebarThumbnails } from '@/components/SidebarThumbnails';
 import { PdfViewport } from '@/components/PdfViewport';
 import { PropertiesPanel } from '@/components/PropertiesPanel';
@@ -54,6 +57,8 @@ export const App: React.FC = () => {
   const theme = useDocumentStore((s) => s.theme);
   const sidebarOpen = useDocumentStore((s) => s.sidebarOpen);
   const propertiesOpen = useDocumentStore((s) => s.propertiesOpen);
+  const editModeOpen = useDocumentStore((s) => s.editModeOpen);
+  const focusMode = useDocumentStore((s) => s.focusMode);
   const toastMessage = useDocumentStore((s) => s.toastMessage);
   const clearToast = useDocumentStore((s) => s.clearToast);
   const showToast = useDocumentStore((s) => s.showToast);
@@ -524,6 +529,12 @@ export const App: React.FC = () => {
         case 'find':
           if (s.pages.length > 0) s.setSearchOpen(true);
           break;
+        case 'command-palette':
+          s.setCommandPaletteOpen(!s.commandPaletteOpen);
+          break;
+        case 'toggle-focus':
+          if (s.pages.length > 0) s.toggleFocusMode();
+          break;
         case 'toggle-theme':
           s.toggleTheme();
           break;
@@ -547,7 +558,9 @@ export const App: React.FC = () => {
       const s = useDocumentStore.getState();
 
       if (e.key === 'Escape') {
-        if (s.pendingStampImage) {
+        if (s.commandPaletteOpen) {
+          s.setCommandPaletteOpen(false);
+        } else if (s.pendingStampImage) {
           s.setPendingStampImage(null);
           s.setActiveTool('select');
         } else if (s.selectedAnnotationId) {
@@ -556,7 +569,21 @@ export const App: React.FC = () => {
           s.setSearchOpen(false);
         } else if (s.activeTool !== 'select') {
           s.setActiveTool('select');
+        } else if (s.focusMode) {
+          s.setFocusMode(false);
         }
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        s.setCommandPaletteOpen(!s.commandPaletteOpen);
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        if (s.pages.length > 0) s.toggleFocusMode();
         return;
       }
 
@@ -779,38 +806,51 @@ export const App: React.FC = () => {
         />
       ) : (
         <>
-          <DocumentTabsBar
-            onOpenMorePdfs={handleOpenPdf}
-            onCreateBlankTab={handleCreateBlankPdf}
-            onRequestCloseTab={handleRequestCloseTab}
-          />
+          {!focusMode && (
+            <DocumentTabsBar
+              onOpenMorePdfs={handleOpenPdf}
+              onCreateBlankTab={handleCreateBlankPdf}
+              onRequestCloseTab={handleRequestCloseTab}
+            />
+          )}
 
           <TopToolbar
             onOpenPdf={handleOpenPdf}
             onMergePdf={handleMergePdf}
             onSavePdf={handleSavePdf}
             onPrintPdf={handlePrintPdf}
-            onInsertImage={handleInsertImage}
-            onJumpToPageIndex={handleJumpToPageIndex}
           />
 
+          {editModeOpen && !focusMode && (
+            <FloatingEditDock onInsertImage={handleInsertImage} />
+          )}
+
           <div className="workspace-body">
-            {sidebarOpen && (
+            {sidebarOpen && !focusMode && (
               <SidebarThumbnails
                 onJumpToPageId={handleJumpToPageId}
                 onMergePdf={handleMergePdf}
               />
             )}
 
-            <PdfViewport registerPageElement={registerPageElement} />
+            <div className="viewport-stage">
+              <PdfViewport registerPageElement={registerPageElement} />
+              <FloatingBottomDock onJumpToPageIndex={handleJumpToPageIndex} />
+              <SearchBar onScrollToPageId={scrollToPageId} />
+            </div>
 
-            {propertiesOpen && <PropertiesPanel onMergePdf={handleMergePdf} />}
-
-            <SearchBar onScrollToPageId={scrollToPageId} />
+            {propertiesOpen && !focusMode && <PropertiesPanel onMergePdf={handleMergePdf} />}
           </div>
         </>
       )}
 
+      <CommandPaletteModal
+        onOpenPdf={handleOpenPdf}
+        onMergePdf={handleMergePdf}
+        onSavePdf={handleSavePdf}
+        onPrintPdf={handlePrintPdf}
+        onInsertImage={handleInsertImage}
+      />
       <SignatureModal />
       <SplitExtractModal />
       <PageGridModal onMergePdf={handleMergePdf} />

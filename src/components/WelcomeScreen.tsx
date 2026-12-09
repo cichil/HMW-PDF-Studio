@@ -85,13 +85,13 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
         {/* Floating Rounded-Full .glass Navigation Pill */}
         <div className="welcome-hero">
           <div className="welcome-brand">
-            <div className="welcome-logo-square">
+            <div className="welcome-logo-square" style={{ background: 'transparent' }}>
               <img
                 src={hmwIconUrl}
-                alt="HMW Studios"
+                alt="HMW PDF Studio"
                 style={{
-                  width: 34,
-                  height: 34,
+                  width: 44,
+                  height: 44,
                   objectFit: 'contain',
                 }}
               />

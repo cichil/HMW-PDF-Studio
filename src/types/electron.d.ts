@@ -53,6 +53,8 @@ export type MenuActionType =
   | 'delete-page'
   | 'grid-view'
   | 'find'
+  | 'command-palette'
+  | 'toggle-focus'
   | 'toggle-theme';
 
 export interface OcrWordBox {

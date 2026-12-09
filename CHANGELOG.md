@@ -2,6 +2,20 @@
 
 Seluruh perubahan penting pada proyek **HMW PDF Studio** (*by **HMW Studios***) didokumentasikan di file ini.
 
+## [2.1.0] - 2026-12-09
+
+### Diubah & Ditingkatkan (Penyederhanaan UI/UX Opsi A + Ikon Pembeda PDF)
+- **Ikon Aplikasi Baru HMW PDF Studio (`resources/icon.ico` & `src/assets/hmw-icon.png`)**:
+  - Mempertahankan identitas visual `<H>` **HMW Studios**, dilengkapi lencana pita merah **`PDF`** kontras tinggi di bagian bawah (multi-resolusi `16px–512px`) agar langsung dapat dibedakan dari **New Aptana** di Windows Taskbar & Desktop.
+- **Header 1 Baris Bersih & Popover Alat Pro (`TopToolbar.tsx`)**:
+  - Meringkas *toolbar* dari 3 baris (~35 tombol) menjadi **1 baris kaca rapi**: **Buka**, **Simpan ▾** (*Simpan Sebagai, Cetak, Riwayat*), **`Edit PDF`**, **`Alat Pro ▾`** (mega-popover 3 kolom berkategori dengan deskripsi 1 baris), **`Cari Fitur (Ctrl+K)`**, **Cari Teks (`Ctrl+F`)**, **Mode Fokus**, **Tema**, dan **Properti**.
+- **Bilah Edit Kontekstual (`FloatingEditDock.tsx`)**:
+  - Hanya muncul saat pengguna mengklik **`Edit PDF`** dengan alat terkelompok (*Pilih, Geser, Teks, Stabilo, Catatan, Bentuk & Coret ▾, Tutup & Sensor ▾, Sisipkan ▾*) dan tombol **`Selesai`** untuk kembali ke tampilan baca lega.
+- **Kapsul Navigasi & Zoom Melayang di Bawah (`FloatingBottomDock.tsx`)**:
+  - Memindahkan navigasi halaman (`< 1 / N >`), Zoom (`- 100% +`), *Pas Lebar/Halaman*, *Putar ±90°*, dan *Grid* ke kapsul kaca melayang di bagian bawah kanvas.
+- **Command Palette (`CommandPaletteModal.tsx` — `Ctrl+K`), Auto-Hide Properti & Mode Baca Fokus (`Ctrl+Shift+F`)**:
+  - Pencarian cepat seluruh 25+ fitur lewat papan ketik (`Ctrl+K`), panel kanan *Properti* otomatis tersembunyi saat membaca (muncul otomatis saat memilih alat edit/anotasi), serta **Mode Baca Fokus** untuk memaksimalkan ruang baca hingga 95% layar.
+
 ## [2.0.1] - 2026-12-09
 
 ### Ditambahkan & Diperbaiki

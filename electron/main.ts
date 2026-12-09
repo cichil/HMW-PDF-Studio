@@ -334,6 +334,16 @@ function buildIndonesianMenu(): void {
         },
         { type: 'separator' },
         {
+          label: 'Mode Baca Fokus (Sembunyikan Panel)',
+          accelerator: 'CmdOrCtrl+Shift+F',
+          click: () => sendMenuAction('toggle-focus'),
+        },
+        {
+          label: 'Pencarian Aksi Cepat (Command Palette)...',
+          accelerator: 'CmdOrCtrl+K',
+          click: () => sendMenuAction('command-palette'),
+        },
+        {
           label: 'Ganti Tema Gelap / Terang',
           accelerator: 'CmdOrCtrl+Shift+D',
           click: () => sendMenuAction('toggle-theme'),

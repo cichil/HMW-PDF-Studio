@@ -147,6 +147,10 @@ export interface DocumentStoreState {
   nightPageFilter: boolean;
   sidebarOpen: boolean;
   propertiesOpen: boolean;
+  propertiesPinnedByUser: boolean;
+  editModeOpen: boolean;
+  focusMode: boolean;
+  commandPaletteOpen: boolean;
   flattenFormsOnSave: boolean;
 
   searchOpen: boolean;
@@ -238,6 +242,11 @@ export interface DocumentStoreState {
   toggleNightPageFilter: () => void;
   toggleSidebar: () => void;
   toggleProperties: () => void;
+  setEditModeOpen: (open: boolean) => void;
+  toggleEditMode: () => void;
+  setFocusMode: (on: boolean) => void;
+  toggleFocusMode: () => void;
+  setCommandPaletteOpen: (open: boolean) => void;
   setFlattenFormsOnSave: (flatten: boolean) => void;
 
   setSearchOpen: (open: boolean) => void;
@@ -397,7 +406,11 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => {
     theme: loadInitialTheme(),
     nightPageFilter: false,
     sidebarOpen: true,
-    propertiesOpen: true,
+    propertiesOpen: false,
+    propertiesPinnedByUser: false,
+    editModeOpen: false,
+    focusMode: false,
+    commandPaletteOpen: false,
     flattenFormsOnSave: false,
 
     searchOpen: false,
@@ -1035,8 +1048,18 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => {
       });
     },
 
-    setSelectedAnnotation: (annotationId) =>
-      setActiveTabMutation({ selectedAnnotationId: annotationId }),
+    setSelectedAnnotation: (annotationId) => {
+      const s = get();
+      const shouldShowProps =
+        annotationId !== null
+          ? !s.focusMode
+          : s.propertiesPinnedByUser ||
+            (s.editModeOpen && s.activeTool !== 'select' && s.activeTool !== 'pan');
+      setActiveTabMutation({
+        selectedAnnotationId: annotationId,
+        propertiesOpen: shouldShowProps,
+      });
+    },
 
     setFormFieldValue: (pageId, fieldName, value) => {
       const state = get();
@@ -1118,14 +1141,22 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => {
     },
 
     setActiveTool: (tool) =>
-      set((s) => ({
-        activeTool: tool,
-        selectedAnnotationId: tool === 'select' ? s.selectedAnnotationId : null,
-        pendingStampImage:
-          tool === 'image' || tool === 'signature' || tool === 'stamp'
-            ? s.pendingStampImage
-            : null,
-      })),
+      set((s) => {
+        const isEditingTool = tool !== 'select' && tool !== 'pan';
+        return {
+          activeTool: tool,
+          editModeOpen: isEditingTool ? true : s.editModeOpen,
+          focusMode: isEditingTool ? false : s.focusMode,
+          propertiesOpen: isEditingTool
+            ? true
+            : s.propertiesPinnedByUser || s.selectedAnnotationId !== null,
+          selectedAnnotationId: tool === 'select' ? s.selectedAnnotationId : null,
+          pendingStampImage:
+            tool === 'image' || tool === 'signature' || tool === 'stamp'
+              ? s.pendingStampImage
+              : null,
+        };
+      }),
 
     updateToolStyles: (patch) =>
       set((s) => ({
@@ -1171,8 +1202,52 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => {
     },
 
     toggleNightPageFilter: () => set((s) => ({ nightPageFilter: !s.nightPageFilter })),
-    toggleSidebar: () => set((s) => ({ sidebarOpen: !s.sidebarOpen })),
-    toggleProperties: () => set((s) => ({ propertiesOpen: !s.propertiesOpen })),
+    toggleSidebar: () =>
+      set((s) => ({
+        sidebarOpen: !s.sidebarOpen,
+        focusMode: false,
+      })),
+    toggleProperties: () =>
+      set((s) => {
+        const nextOpen = !s.propertiesOpen;
+        return {
+          propertiesOpen: nextOpen,
+          propertiesPinnedByUser: nextOpen,
+          focusMode: nextOpen ? false : s.focusMode,
+        };
+      }),
+    setEditModeOpen: (open) =>
+      set((s) => ({
+        editModeOpen: open,
+        focusMode: open ? false : s.focusMode,
+        activeTool: open ? s.activeTool : 'select',
+        pendingStampImage: open ? s.pendingStampImage : null,
+        selectedAnnotationId: open ? s.selectedAnnotationId : null,
+        propertiesOpen: open
+          ? s.propertiesOpen || s.activeTool !== 'select'
+          : s.propertiesPinnedByUser,
+      })),
+    toggleEditMode: () => {
+      const next = !get().editModeOpen;
+      get().setEditModeOpen(next);
+    },
+    setFocusMode: (on) =>
+      set((s) => ({
+        focusMode: on,
+        ...(on
+          ? {
+              editModeOpen: false,
+              activeTool: 'select' as ToolMode,
+              pendingStampImage: null,
+              selectedAnnotationId: null,
+            }
+          : {}),
+      })),
+    toggleFocusMode: () => {
+      const next = !get().focusMode;
+      get().setFocusMode(next);
+    },
+    setCommandPaletteOpen: (open) => set({ commandPaletteOpen: open }),
     setFlattenFormsOnSave: (flatten) => set({ flattenFormsOnSave: flatten }),
 
     setSearchOpen: (open) => set({ searchOpen: open }),
