@@ -34,6 +34,7 @@ import { ConvertSuiteModal } from '@/components/ConvertSuiteModal';
 import { CropPageModal } from '@/components/CropPageModal';
 import { StampModal } from '@/components/StampModal';
 import { ComparePdfModal } from '@/components/ComparePdfModal';
+import { UpdateModal, UpdateNotificationToast } from '@/components/UpdateModal';
 import {
   PasswordPromptModal,
   type PasswordPromptState,
@@ -535,6 +536,10 @@ export const App: React.FC = () => {
         case 'toggle-focus':
           if (s.pages.length > 0) s.toggleFocusMode();
           break;
+        case 'check-updates':
+          s.setUpdateModalOpen(true);
+          void s.checkForUpdates({ silent: false });
+          break;
         case 'toggle-theme':
           s.toggleTheme();
           break;
@@ -648,6 +653,27 @@ export const App: React.FC = () => {
     };
     document.addEventListener('copy', onNativeCopy);
     return () => document.removeEventListener('copy', onNativeCopy);
+  }, []);
+
+  // Pemeriksaan pembaruan otomatis latar belakang (3.5 detik setelah buka + tiap 6 jam) & progres unduh
+  useEffect(() => {
+    const unsubProgress = window.electronAPI?.onUpdateProgress?.((prog) => {
+      useDocumentStore.getState().setUpdateDownloadProgress(prog);
+    });
+
+    const initialTimer = window.setTimeout(() => {
+      void useDocumentStore.getState().checkForUpdates({ silent: true });
+    }, 3500);
+
+    const periodicTimer = window.setInterval(() => {
+      void useDocumentStore.getState().checkForUpdates({ silent: true });
+    }, 6 * 60 * 60 * 1000);
+
+    return () => {
+      unsubProgress?.();
+      window.clearTimeout(initialTimer);
+      window.clearInterval(periodicTimer);
+    };
   }, []);
 
   // Drag & Drop File PDF / Gambar langsung ke Window Aplikasi
@@ -863,6 +889,8 @@ export const App: React.FC = () => {
       <CropPageModal />
       <StampModal />
       <ComparePdfModal />
+      <UpdateModal />
+      <UpdateNotificationToast />
       <PasswordPromptModal promptState={passwordPrompt} />
 
       {isDraggingFile && (

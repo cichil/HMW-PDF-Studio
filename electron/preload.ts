@@ -1,5 +1,9 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
-import type { ElectronAPI, MenuActionType } from '../src/types/electron';
+import type {
+  ElectronAPI,
+  MenuActionType,
+  UpdateDownloadProgress,
+} from '../src/types/electron';
 
 const api: ElectronAPI = {
   openPdfDialog: (options) => ipcRenderer.invoke('dialog:openPdfs', options),
@@ -34,6 +38,20 @@ const api: ElectronAPI = {
     ipcRenderer.on('menu:action', handler);
     return () => {
       ipcRenderer.removeListener('menu:action', handler);
+    };
+  },
+  checkForUpdates: () => ipcRenderer.invoke('update:check'),
+  downloadUpdate: (asset) => ipcRenderer.invoke('update:download', asset),
+  cancelUpdateDownload: () => ipcRenderer.invoke('update:cancelDownload'),
+  installUpdateAndRestart: (filePath) => ipcRenderer.invoke('update:installAndRestart', filePath),
+  openExternalUrl: (url) => ipcRenderer.invoke('shell:openExternal', url),
+  onUpdateProgress: (callback) => {
+    const handler = (_event: Electron.IpcRendererEvent, progress: UpdateDownloadProgress) => {
+      callback(progress);
+    };
+    ipcRenderer.on('update:progress', handler);
+    return () => {
+      ipcRenderer.removeListener('update:progress', handler);
     };
   },
 };

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  ArrowUpCircle,
   ArrowUpRight,
   Columns2,
   FilePlus2,
@@ -43,6 +44,9 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   const setHistoryModalOpen = useDocumentStore((s) => s.setHistoryModalOpen);
   const openConvertSuiteModal = useDocumentStore((s) => s.openConvertSuiteModal);
   const setCompareModalOpen = useDocumentStore((s) => s.setCompareModalOpen);
+  const updateInfo = useDocumentStore((s) => s.updateInfo);
+  const setUpdateModalOpen = useDocumentStore((s) => s.setUpdateModalOpen);
+  const checkForUpdates = useDocumentStore((s) => s.checkForUpdates);
   const [recentFiles, setRecentFiles] = useState<RecentFileEntry[]>([]);
 
   useEffect(() => {
@@ -145,6 +149,27 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
               zIndex: 1,
             }}
           >
+            <button
+              type="button"
+              className={`tb-btn ${updateInfo?.hasUpdate ? 'primary' : ''}`}
+              onClick={() => {
+                setUpdateModalOpen(true);
+                if (!updateInfo?.hasUpdate) {
+                  void checkForUpdates({ silent: false });
+                }
+              }}
+              title={
+                updateInfo?.hasUpdate
+                  ? `Versi baru v${updateInfo.latestVersion} tersedia! Klik untuk update`
+                  : 'Periksa pembaruan aplikasi HMW PDF Studio'
+              }
+            >
+              <ArrowUpCircle size={15} />
+              <span className="tb-label">
+                {updateInfo?.hasUpdate ? `Update v${updateInfo.latestVersion}` : 'Update'}
+              </span>
+            </button>
+
             <button
               type="button"
               className="tb-btn"

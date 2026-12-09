@@ -8,12 +8,19 @@ import type {
   OpenedFilePayload,
   OpenedImagePayload,
   RecentFileEntry,
+  UpdateAssetInfo,
 } from '../src/types/electron';
 import {
   recognizePageImageOffline,
   shutdownOcrWorker,
   type OcrLanguageCode,
 } from './ocrService';
+import {
+  applyDownloadedUpdateAndRestart,
+  cancelActiveUpdateDownload,
+  checkForAppUpdates,
+  downloadUpdateAsset,
+} from './updateService';
 
 let mainWindow: BrowserWindow | null = null;
 let isDocumentDirty = false;
@@ -356,6 +363,11 @@ function buildIndonesianMenu(): void {
     {
       label: 'Bantuan',
       submenu: [
+        {
+          label: 'Periksa Pembaruan Aplikasi...',
+          click: () => sendMenuAction('check-updates'),
+        },
+        { type: 'separator' },
         {
           label: 'Tentang HMW PDF Studio',
           click: () => {
@@ -773,6 +785,40 @@ function registerIpcHandlers(): void {
       return readPdfPayload(path.resolve(pdfArg));
     }
     return null;
+  });
+
+  ipcMain.handle('shell:openExternal', async (_event, rawUrl: string) => {
+    if (typeof rawUrl === 'string' && (rawUrl.startsWith('https://') || rawUrl.startsWith('http://'))) {
+      await shell.openExternal(rawUrl);
+    }
+  });
+
+  ipcMain.handle('update:check', async () => {
+    return checkForAppUpdates();
+  });
+
+  ipcMain.handle('update:download', async (_event, asset: UpdateAssetInfo) => {
+    return downloadUpdateAsset({
+      asset,
+      onProgress: (progress) => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('update:progress', progress);
+        }
+      },
+    });
+  });
+
+  ipcMain.handle('update:cancelDownload', () => {
+    cancelActiveUpdateDownload();
+  });
+
+  ipcMain.handle('update:installAndRestart', async (_event, downloadedFilePath?: string) => {
+    return applyDownloadedUpdateAndRestart({
+      downloadedFilePath,
+      onBeforeQuit: () => {
+        isDocumentDirty = false;
+      },
+    });
   });
 }
 

@@ -2,6 +2,16 @@
 
 Seluruh perubahan penting pada proyek **HMW PDF Studio** (*by **HMW Studios***) didokumentasikan di file ini.
 
+## [2.2.0] - 2026-12-09
+
+### Ditambahkan (Notifikasi Pembaruan Otomatis & Update 1-Klik)
+- **Pemeriksa & Pemasang Update GitHub Releases (`electron/updateService.ts` & `src/lib/updateHelpers.ts`)**:
+  - Memeriksa rilis terbaru secara otomatis di latar belakang saat aplikasi dibuka (tetap hening & normal jika offline) serta manual kapan saja lewat menu **Bantuan → Periksa Pembaruan...**, tombol versi di *Header*, Layar Sambutan, atau **Command Palette (`Ctrl+K`)**.
+  - Mengunduh paket **Portable `.exe`** resmi secara *streaming* dengan indikator progres real-time (`%`, MB, kecepatan MB/dtk, tombol Batalkan), validasi host HTTPS GitHub resmi, pengecekan ukuran, dan verifikasi *magic header* PE Windows (`MZ`).
+  - **Pasang & Mulai Ulang Otomatis**: Pada mode Portable `.exe`, mengganti file lama secara otomatis setelah aplikasi menutup lalu langsung membuka versi terbaru (menjaga *shortcut* jika file dinamai khusus).
+- **Notifikasi Update Mengambang & Dialog Pusat Pembaruan (`UpdateModal.tsx`)**:
+  - Kartu notifikasi kaca non-intrusif di pojok kanan bawah plus lencana **`↑ vX.Y.Z`** di *header* bila versi baru tersedia, opsi **Lewati versi ini**, catatan rilis (*Release Notes*) langsung dari GitHub, serta peringatan otomatis jika ada PDF yang belum disimpan.
+
 ## [2.1.0] - 2026-12-09
 
 ### Diubah & Ditingkatkan (Penyederhanaan UI/UX Opsi A + Ikon Pembeda PDF)

@@ -2292,3 +2292,167 @@ select option {
   font-weight: 600;
   color: var(--text-muted);
 }
+
+/* ============================================================
+   Auto-Update Notification Card, Header Pill & Update Center
+   ============================================================ */
+
+.brand-header-update-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+  font-weight: 800;
+  color: #15161b;
+  background: #d3f5e3;
+  border: 1px solid rgba(63, 174, 122, 0.45);
+  padding: 1px 7px;
+  border-radius: 9999px;
+}
+
+.update-notify-card {
+  position: fixed;
+  right: 20px;
+  bottom: 22px;
+  z-index: 110;
+  width: 318px;
+  padding: 14px 16px;
+  border-radius: 26px;
+  background: var(--bg-panel-strong);
+  backdrop-filter: var(--glass-blur-deep);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-float);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+[data-theme='light'] .update-notify-card {
+  background: rgba(255, 255, 255, 0.94);
+  border-color: rgba(63, 174, 122, 0.38);
+}
+
+[data-theme='dark'] .update-notify-card {
+  background: rgba(20, 24, 36, 0.96);
+  border-color: rgba(87, 201, 147, 0.38);
+}
+
+.update-notify-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.update-notify-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: 9999px;
+  background: var(--mint);
+  color: #15161b;
+  font-size: 10.5px;
+  font-weight: 800;
+}
+
+.update-notify-title {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--text-primary);
+  letter-spacing: -0.02em;
+}
+
+.update-notify-desc {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  line-height: 1.35;
+}
+
+.update-notify-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 4px;
+}
+
+.update-state-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+  padding: 28px 18px;
+  border-radius: 22px;
+  background: var(--bg-input-glass);
+  border: 1px solid var(--border-subtle);
+}
+
+.update-version-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 20px;
+  background: var(--bg-input-glass);
+  border: 1px solid var(--border-subtle);
+}
+
+.update-notes-box {
+  padding: 12px 14px;
+  border-radius: 18px;
+  background: var(--bg-input-glass);
+  border: 1px solid var(--border-subtle);
+}
+
+.update-notes-pre {
+  margin: 0;
+  max-height: 170px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-primary);
+  user-select: text;
+}
+
+.update-progress-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 18px;
+  background: var(--bg-input-glass);
+  border: 1px solid var(--border-subtle);
+}
+
+.update-progress-track {
+  width: 100%;
+  height: 8px;
+  border-radius: 9999px;
+  background: var(--accent-soft);
+  overflow: hidden;
+}
+
+.update-progress-fill {
+  height: 100%;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, #4f8cd6, #3fae7a);
+  transition: width 0.16s ease;
+}
+
+.update-ready-box {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 18px;
+  background: rgba(211, 245, 227, 0.45);
+  border: 1px solid rgba(63, 174, 122, 0.35);
+}
+
+[data-theme='dark'] .update-ready-box {
+  background: rgba(63, 174, 122, 0.18);
+}

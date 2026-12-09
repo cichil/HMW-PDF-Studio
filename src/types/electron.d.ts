@@ -55,7 +55,43 @@ export type MenuActionType =
   | 'find'
   | 'command-palette'
   | 'toggle-focus'
+  | 'check-updates'
   | 'toggle-theme';
+
+export interface UpdateAssetInfo {
+  fileName: string;
+  downloadUrl: string;
+  sizeBytes: number;
+}
+
+export interface UpdateCheckResult {
+  status: 'update-available' | 'up-to-date' | 'offline' | 'error';
+  currentVersion: string;
+  latestVersion: string;
+  releaseName?: string;
+  releaseNotes?: string;
+  publishedAt?: string;
+  releaseUrl: string;
+  hasUpdate: boolean;
+  asset?: UpdateAssetInfo;
+  checkedAt: number;
+  isPortableMode: boolean;
+  errorMessage?: string;
+}
+
+export interface UpdateDownloadProgress {
+  percent: number;
+  transferredBytes: number;
+  totalBytes: number;
+  bytesPerSecond: number;
+}
+
+export interface UpdateInstallResult {
+  started: boolean;
+  mode: 'portable-replace' | 'launch-new-exe';
+  launchedPath?: string;
+  error?: string;
+}
 
 export interface OcrWordBox {
   text: string;
@@ -115,6 +151,14 @@ export interface ElectronAPI {
   getStartupPdf: () => Promise<OpenedFilePayload | null>;
   getPathForDroppedFile: (file: File) => string;
   onMenuAction: (callback: (action: MenuActionType) => void) => () => void;
+  checkForUpdates: () => Promise<UpdateCheckResult>;
+  downloadUpdate: (
+    asset: UpdateAssetInfo
+  ) => Promise<{ downloaded: boolean; filePath?: string; cancelled?: boolean; error?: string }>;
+  cancelUpdateDownload: () => Promise<void>;
+  installUpdateAndRestart: (filePath?: string) => Promise<UpdateInstallResult>;
+  openExternalUrl: (url: string) => Promise<void>;
+  onUpdateProgress: (callback: (progress: UpdateDownloadProgress) => void) => () => void;
 }
 
 declare global {

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowUpCircle,
   Columns2,
   Command,
   Crop,
@@ -416,6 +417,18 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         shortcut: 'Ctrl+Shift+D',
         icon: <Moon size={15} />,
         run: () => s.toggleTheme(),
+      },
+      {
+        id: 'check-updates',
+        title: 'Periksa Pembaruan Aplikasi (Check Updates)',
+        description: 'Cek versi terbaru HMW PDF Studio dari GitHub Releases & update otomatis',
+        category: 'Tampilan',
+        keywords: 'update pembaruan versi terbaru upgrade release github',
+        icon: <ArrowUpCircle size={15} />,
+        run: () => {
+          s.setUpdateModalOpen(true);
+          void s.checkForUpdates({ silent: false });
+        },
       },
     ];
   }, [activePageId, selectedPageIds, onOpenPdf, onMergePdf, onSavePdf, onPrintPdf, onInsertImage]);

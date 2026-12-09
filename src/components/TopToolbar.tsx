@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  ArrowUpCircle,
   ChevronDown,
   Columns2,
   Command,
@@ -81,6 +82,9 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
   const openConvertSuiteModal = useDocumentStore((s) => s.openConvertSuiteModal);
   const setCropModalOpen = useDocumentStore((s) => s.setCropModalOpen);
   const setCompareModalOpen = useDocumentStore((s) => s.setCompareModalOpen);
+  const setUpdateModalOpen = useDocumentStore((s) => s.setUpdateModalOpen);
+  const checkForUpdates = useDocumentStore((s) => s.checkForUpdates);
+  const updateInfo = useDocumentStore((s) => s.updateInfo);
 
   const securityConfig = useDocumentStore((s) => s.securityConfig);
   const watermarkConfig = useDocumentStore((s) => s.watermarkConfig);
@@ -119,9 +123,23 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
     <header ref={headerRef} className="top-toolbar top-toolbar-clean">
       {/* KIRI: Identitas HMW PDF + Sidebar + Buka + Simpan */}
       <div className="toolbar-group">
-        <div
-          title={`HMW PDF Studio v${appVersion} — oleh HMW Studios`}
+        <button
+          type="button"
+          title={
+            updateInfo?.hasUpdate
+              ? `Pembaruan v${updateInfo.latestVersion} tersedia! Klik untuk melihat & update`
+              : `HMW PDF Studio v${appVersion} — Klik untuk periksa pembaruan`
+          }
           className="brand-header-chip"
+          style={{ cursor: 'pointer' }}
+          onClick={() =>
+            runAndClose(() => {
+              setUpdateModalOpen(true);
+              if (!updateInfo?.hasUpdate) {
+                void checkForUpdates({ silent: false });
+              }
+            })
+          }
         >
           <img
             src={hmwIconUrl}
@@ -129,8 +147,15 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
             style={{ width: 24, height: 24, borderRadius: 6, objectFit: 'contain' }}
           />
           <span className="brand-header-name">HMW PDF</span>
-          <span className="brand-header-ver">v{appVersion}</span>
-        </div>
+          {updateInfo?.hasUpdate ? (
+            <span className="brand-header-update-pill">
+              <ArrowUpCircle size={11} />
+              <span>v{updateInfo.latestVersion}</span>
+            </span>
+          ) : (
+            <span className="brand-header-ver">v{appVersion}</span>
+          )}
+        </button>
 
         <button
           type="button"

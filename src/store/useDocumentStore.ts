@@ -13,6 +13,10 @@ import type {
   ToolStyleSettings,
   VirtualPage,
 } from '@/types/pdf';
+import type {
+  UpdateCheckResult,
+  UpdateDownloadProgress,
+} from '@/types/electron';
 import {
   normalizeRotation,
   rotateAnnotationWithPage,
@@ -75,6 +79,15 @@ export function createDefaultSecurityConfig(openPassword?: string): PdfSecurityC
 const MAX_HISTORY = 40;
 const SAVED_SIGNATURES_KEY = 'hmw_pdf_studio_signatures_v1';
 const THEME_STORAGE_KEY = 'hmw_pdf_studio_theme_v2';
+const SKIPPED_UPDATE_KEY = 'hmw_pdf_studio_skipped_update_v1';
+
+function loadSkippedUpdateVersion(): string {
+  try {
+    return localStorage.getItem(SKIPPED_UPDATE_KEY) || '';
+  } catch {
+    return '';
+  }
+}
 
 function clonePages(pages: VirtualPage[]): VirtualPage[] {
   return pages.map((p) => ({
@@ -171,6 +184,15 @@ export interface DocumentStoreState {
   cropModalOpen: boolean;
   stampModalOpen: boolean;
   compareModalOpen: boolean;
+  updateModalOpen: boolean;
+  updateChecking: boolean;
+  updateInfo: UpdateCheckResult | null;
+  updateBannerDismissed: boolean;
+  skippedUpdateVersion: string;
+  updateDownloading: boolean;
+  updateDownloadProgress: UpdateDownloadProgress | null;
+  updateDownloadedPath: string | null;
+  updateError: string | null;
   savedSignatures: string[];
 
   toastMessage: { text: string; kind: 'info' | 'success' | 'error' } | null;
@@ -267,6 +289,17 @@ export interface DocumentStoreState {
   setCropModalOpen: (open: boolean) => void;
   setStampModalOpen: (open: boolean) => void;
   setCompareModalOpen: (open: boolean) => void;
+  setUpdateModalOpen: (open: boolean) => void;
+  dismissUpdateBanner: () => void;
+  skipUpdateVersion: (version: string) => void;
+  checkForUpdates: (options?: {
+    silent?: boolean;
+    openModalIfAvailable?: boolean;
+  }) => Promise<UpdateCheckResult | null>;
+  startUpdateDownload: () => Promise<void>;
+  cancelUpdateDownload: () => Promise<void>;
+  installDownloadedUpdate: () => Promise<void>;
+  setUpdateDownloadProgress: (progress: UpdateDownloadProgress | null) => void;
   setSecurityConfig: (config: PdfSecurityConfig) => void;
   addSavedSignature: (dataUrl: string) => void;
   removeSavedSignature: (dataUrl: string) => void;
@@ -431,6 +464,15 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => {
     cropModalOpen: false,
     stampModalOpen: false,
     compareModalOpen: false,
+    updateModalOpen: false,
+    updateChecking: false,
+    updateInfo: null,
+    updateBannerDismissed: false,
+    skippedUpdateVersion: loadSkippedUpdateVersion(),
+    updateDownloading: false,
+    updateDownloadProgress: null,
+    updateDownloadedPath: null,
+    updateError: null,
     savedSignatures: loadSavedSignatures(),
 
     toastMessage: null,
@@ -1297,6 +1339,122 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => {
     setCropModalOpen: (open) => set({ cropModalOpen: open }),
     setStampModalOpen: (open) => set({ stampModalOpen: open }),
     setCompareModalOpen: (open) => set({ compareModalOpen: open }),
+    setUpdateModalOpen: (open) => set({ updateModalOpen: open }),
+    dismissUpdateBanner: () => set({ updateBannerDismissed: true }),
+    skipUpdateVersion: (version) => {
+      try {
+        localStorage.setItem(SKIPPED_UPDATE_KEY, version);
+      } catch {
+        // Abaikan
+      }
+      set({
+        skippedUpdateVersion: version,
+        updateBannerDismissed: true,
+        updateModalOpen: false,
+      });
+    },
+    setUpdateDownloadProgress: (progress) => set({ updateDownloadProgress: progress }),
+    checkForUpdates: async (options) => {
+      const silent = options?.silent ?? false;
+      if (get().updateChecking) return get().updateInfo;
+
+      set({ updateChecking: true, updateError: null });
+      try {
+        if (!window.electronAPI?.checkForUpdates) {
+          const fallback: UpdateCheckResult = {
+            status: 'up-to-date',
+            currentVersion: typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '2.2.0',
+            latestVersion: typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '2.2.0',
+            hasUpdate: false,
+            releaseUrl: 'https://github.com/cichil/HMW-PDF-Studio/releases',
+            checkedAt: Date.now(),
+            isPortableMode: false,
+          };
+          set({ updateChecking: false, updateInfo: fallback });
+          return fallback;
+        }
+
+        const result = await window.electronAPI.checkForUpdates();
+        const skipped = get().skippedUpdateVersion;
+        const shouldShowBanner =
+          result.hasUpdate && (!silent || result.latestVersion !== skipped);
+
+        set({
+          updateChecking: false,
+          updateInfo: result,
+          updateBannerDismissed: shouldShowBanner ? false : get().updateBannerDismissed,
+          updateError: result.status === 'error' ? result.errorMessage ?? null : null,
+          ...(options?.openModalIfAvailable && result.hasUpdate ? { updateModalOpen: true } : {}),
+        });
+        return result;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Gagal memeriksa pembaruan.';
+        set({
+          updateChecking: false,
+          updateError: silent ? null : msg,
+        });
+        return null;
+      }
+    },
+    startUpdateDownload: async () => {
+      const info = get().updateInfo;
+      if (!info?.asset || !window.electronAPI?.downloadUpdate) return;
+      if (get().updateDownloading) return;
+
+      set({
+        updateDownloading: true,
+        updateError: null,
+        updateDownloadedPath: null,
+        updateDownloadProgress: {
+          percent: 0,
+          transferredBytes: 0,
+          totalBytes: info.asset.sizeBytes,
+          bytesPerSecond: 0,
+        },
+      });
+
+      const res = await window.electronAPI.downloadUpdate(info.asset);
+      if (res.downloaded && res.filePath) {
+        set({
+          updateDownloading: false,
+          updateDownloadedPath: res.filePath,
+          updateError: null,
+        });
+        get().showToast(
+          `Pembaruan v${info.latestVersion} selesai diunduh & siap dipasang!`,
+          'success'
+        );
+      } else if (res.cancelled) {
+        set({
+          updateDownloading: false,
+          updateDownloadProgress: null,
+          updateError: null,
+        });
+      } else {
+        set({
+          updateDownloading: false,
+          updateError: res.error || 'Gagal mengunduh file pembaruan.',
+        });
+      }
+    },
+    cancelUpdateDownload: async () => {
+      if (window.electronAPI?.cancelUpdateDownload) {
+        await window.electronAPI.cancelUpdateDownload();
+      }
+      set({
+        updateDownloading: false,
+        updateDownloadProgress: null,
+      });
+    },
+    installDownloadedUpdate: async () => {
+      const filePath = get().updateDownloadedPath;
+      if (!filePath || !window.electronAPI?.installUpdateAndRestart) return;
+      const res = await window.electronAPI.installUpdateAndRestart(filePath);
+      if (!res.started && res.error) {
+        set({ updateError: res.error });
+        get().showToast(res.error, 'error');
+      }
+    },
     setSecurityConfig: (config) =>
       setActiveTabMutation({
         securityConfig: config,
