@@ -7,6 +7,10 @@ import type {
 import type { OcrWordBox } from '@/types/electron';
 import { getEffectiveRotation, pdfRectToVisualBox } from '@/lib/coordinates';
 import { getCachedPdfProxy } from '@/lib/pdfLoader';
+import {
+  mapBoxFromDeskewedToOriginal,
+  renderPageForOcr,
+} from '@/lib/ocrImagePreprocess';
 
 export type SearchOcrMode = 'auto' | 'force-ocr' | 'digital-only';
 
@@ -497,53 +501,32 @@ async function runOcrWordIndexingForPage(
   const pdfDoc = getCachedPdfProxy(page.sourceDocId);
   if (!pdfDoc) return [];
 
-  const pdfPage = await pdfDoc.getPage(page.sourcePageIndex + 1);
-  // Render pada skala 1.55x (~112 DPI): tajam untuk pengenalan kata & jauh lebih cepat dipindai
-  const viewport = pdfPage.getViewport({ scale: 1.55, rotation: effRot });
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.floor(viewport.width));
-  canvas.height = Math.max(1, Math.floor(viewport.height));
-  const ctx = canvas.getContext('2d', { alpha: false });
-  if (!ctx) return [];
-
-  await pdfPage.render({
-    canvas,
-    canvasContext: ctx,
-    viewport,
-  }).promise;
-
-  // Tutup area Whiteout agar tidak ikut terindeks OCR
-  for (const ann of page.annotations) {
-    if (ann.type === 'whiteout') {
-      ctx.fillStyle = ann.color || '#ffffff';
-      ctx.fillRect(
-        ann.x * canvas.width,
-        ann.y * canvas.height,
-        ann.width * canvas.width,
-        ann.height * canvas.height
-      );
-    }
-  }
-
-  const blob: Blob = await new Promise((resolve, reject) => {
-    canvas.toBlob(
-      (b) => (b ? resolve(b) : reject(new Error('Gagal merender gambar halaman untuk OCR.'))),
-      'image/png'
-    );
+  // Render halaman pada 240 DPI dengan perataan bayangan, auto-deskew & penajaman huruf
+  const rendered = await renderPageForOcr({
+    page,
+    includeUserEdits: false,
+    targetDpi: 240,
+    preset: 'auto-enhance',
+    enableDeskew: true,
   });
-  const imageBytes = new Uint8Array(await blob.arrayBuffer());
 
   let words: OcrWordBox[] = [];
   if (window.electronAPI) {
     const res = await window.electronAPI.recognizeOcr({
-      imageBytes,
+      imageBytes: rendered.bytes,
       lang,
       includeWordBoxes: true,
+      dpi: rendered.effectiveDpi,
     });
     words = res.words ?? [];
   } else {
     const worker = await createWorker(lang.split('+'));
     try {
+      await worker.setParameters({
+        user_defined_dpi: String(rendered.effectiveDpi),
+        preserve_interword_spaces: '1',
+      });
+      const blob = new Blob([rendered.bytes.slice()], { type: 'image/png' });
       const res = await worker.recognize(blob, {}, { text: true, tsv: true });
       words = parseTsvFallbackInBrowser(res.data.tsv);
     } finally {
@@ -551,19 +534,35 @@ async function runOcrWordIndexingForPage(
     }
   }
 
-  const imgW = Math.max(1, canvas.width);
-  const imgH = Math.max(1, canvas.height);
+  const imgW = Math.max(1, rendered.widthPx);
+  const imgH = Math.max(1, rendered.heightPx);
 
-  const tokens = words.map((w) => ({
-    text: w.text,
-    box: {
-      x: clamp01(w.left / imgW),
-      y: clamp01(w.top / imgH),
-      width: clamp01(w.width / imgW),
-      height: clamp01(w.height / imgH),
-    },
-    sourceKind: 'ocr' as const,
-  }));
+  const tokens = words
+    .map((w) => {
+      const rawBox = {
+        x: clamp01(w.left / imgW),
+        y: clamp01(w.top / imgH),
+        width: clamp01(w.width / imgW),
+        height: clamp01(w.height / imgH),
+      };
+      const mapped = mapBoxFromDeskewedToOriginal(
+        rawBox,
+        imgW,
+        imgH,
+        rendered.appliedSkewDeg
+      );
+      return {
+        text: w.text,
+        box: {
+          x: clamp01(mapped.x),
+          y: clamp01(mapped.y),
+          width: clamp01(mapped.width),
+          height: clamp01(mapped.height),
+        },
+        sourceKind: 'ocr' as const,
+      };
+    })
+    .filter((tok) => !isBoxCoveredByWhiteout(tok.box, page));
 
   ocrTokensCache.set(cacheKey, tokens);
   return tokens;

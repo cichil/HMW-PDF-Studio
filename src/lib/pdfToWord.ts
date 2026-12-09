@@ -1,16 +1,40 @@
 import {
+  AlignmentType,
+  BorderStyle,
   Document,
   HeadingLevel,
   ImageRun,
   Packer,
   PageBreak,
   Paragraph,
+  ShadingType,
+  Table,
+  TableCell,
+  TableLayoutType,
+  TableRow,
   TextRun,
+  WidthType,
 } from 'docx';
 import { createWorker } from 'tesseract.js';
 import type { VirtualPage } from '@/types/pdf';
+import type { OcrWordBox } from '@/types/electron';
 import { getEffectiveRotation } from '@/lib/coordinates';
 import { getCachedPdfProxy } from '@/lib/pdfLoader';
+import {
+  renderPageForOcr,
+  type OcrEnhancePreset,
+} from '@/lib/ocrImagePreprocess';
+import {
+  cleanOcrLineText,
+  isDecorativeNoiseLine,
+  joinWrappedLinesSmart,
+  ocrWordsToSpatialTokens,
+  reconstructWordLayoutFromTokens,
+  type SpatialWordToken,
+  type WordLayoutElement,
+  type WordParagraphAlignment,
+  type WordTableElement,
+} from '@/lib/wordLayoutBuilder';
 
 export type WordOcrMode = 'auto' | 'ocr-all' | 'digital-only';
 export type WordOcrLanguage = 'ind+eng' | 'ind' | 'eng';
@@ -25,6 +49,7 @@ export interface WordPageContent {
   sourceMethod: 'digital' | 'ocr';
   ocrConfidence?: number;
   blocks: WordTextBlock[];
+  elements?: WordLayoutElement[];
   snapshotPng?: {
     bytes: Uint8Array;
     widthPx: number;
@@ -42,6 +67,8 @@ export interface ConvertToWordProgress {
 export interface ConvertToWordOptions {
   mode: WordOcrMode;
   lang: WordOcrLanguage;
+  enhancePreset?: OcrEnhancePreset;
+  preserveLayout?: boolean;
   includeUserTextAnnotations: boolean;
   includePageImages: boolean;
   documentTitle?: string;
@@ -49,12 +76,14 @@ export interface ConvertToWordOptions {
   onProgress?: (progress: ConvertToWordProgress) => void;
 }
 
-interface PositionedToken {
-  text: string;
-  vx: number;
-  vy: number;
-  width: number;
-  fontSize: number;
+export interface SinglePageOcrPreviewResult {
+  previewImageDataUrl: string;
+  formattedText: string;
+  confidence: number;
+  wordCount: number;
+  tablesDetected: number;
+  appliedSkewDeg: number;
+  effectiveDpi: number;
 }
 
 function isPointCoveredByWhiteout(
@@ -76,41 +105,130 @@ function isPointCoveredByWhiteout(
   return false;
 }
 
+function parseTsvFallbackInBrowser(tsv: string | null | undefined): OcrWordBox[] {
+  if (!tsv) return [];
+  const lines = tsv.split(/\r?\n/);
+  const words: OcrWordBox[] = [];
+  for (let i = 1; i < lines.length; i++) {
+    const cols = lines[i]?.split('\t') ?? [];
+    if (cols.length < 12 || cols[0] !== '5') continue;
+    const text = cols.slice(11).join('\t').trim();
+    const width = Number(cols[8]) || 0;
+    const height = Number(cols[9]) || 0;
+    const confidence = Number(cols[10]) || 0;
+    if (!text || width <= 0 || height <= 0) continue;
+    if (!/[\p{L}\p{N}]/u.test(text) && confidence < 25) continue;
+    words.push({
+      text,
+      confidence,
+      left: Number(cols[6]) || 0,
+      top: Number(cols[7]) || 0,
+      width,
+      height,
+      blockNum: Number(cols[2]) || 0,
+      parNum: Number(cols[3]) || 0,
+      lineNum: Number(cols[4]) || 0,
+      wordNum: Number(cols[5]) || 0,
+    });
+  }
+  return words;
+}
+
 /**
- * Mengekstrak blok teks digital terstruktur (mendeteksi heading & paragraf sesuai urutan baca visual).
+ * Mengekstrak token spasial 2D beserta deteksi huruf tebal/miring dari lapisan PDF digital.
  */
-export async function extractStructuredDigitalBlocks(
+export async function extractSpatialDigitalTokens(
   page: VirtualPage,
   includeUserTextAnnotations: boolean
-): Promise<{ blocks: WordTextBlock[]; totalCharCount: number }> {
+): Promise<{
+  tokens: SpatialWordToken[];
+  totalCharCount: number;
+  pageWidthPt: number;
+  pageHeightPt: number;
+}> {
   const pdfDoc = getCachedPdfProxy(page.sourceDocId);
-  const tokens: PositionedToken[] = [];
+  const tokens: SpatialWordToken[] = [];
+  let totalCharCount = 0;
+  let pageWidthPt = page.widthPt || 595.28;
+  let pageHeightPt = page.heightPt || 841.89;
 
   if (pdfDoc) {
     const pdfPage = await pdfDoc.getPage(page.sourcePageIndex + 1);
     const effRot = getEffectiveRotation(page.baseRotation, page.addedRotation);
     const vp = pdfPage.getViewport({ scale: 1, rotation: effRot });
+    pageWidthPt = Math.max(72, vp.width);
+    pageHeightPt = Math.max(72, vp.height);
+
     const textContent = await pdfPage.getTextContent();
+    const stylesRecord = (textContent.styles ?? {}) as Record<
+      string,
+      { fontFamily?: string } | undefined
+    >;
 
     for (const rawItem of textContent.items) {
       if (!('str' in rawItem) || !rawItem.str || !rawItem.str.trim()) continue;
       const tr = rawItem.transform as number[];
       const [vx, vy] = vp.convertToViewportPoint(tr[4] ?? 0, tr[5] ?? 0);
-      const normX = vx / Math.max(1, vp.width);
-      const normY = vy / Math.max(1, vp.height);
+      const fontSize = Math.max(
+        6.5,
+        Math.hypot(tr[2] ?? 0, tr[3] ?? 0) || Math.hypot(tr[0] ?? 11, tr[1] ?? 0)
+      );
+      const itemW = Math.max(4, rawItem.width || rawItem.str.length * fontSize * 0.48);
 
-      if (isPointCoveredByWhiteout(normX, normY, page)) {
+      // Baseline vy pada PDF berada di bagian bawah huruf; geser ke puncak kotak huruf
+      const topPx = Math.max(0, vy - fontSize * 0.86);
+      const normX = Math.min(1, Math.max(0, vx / pageWidthPt));
+      const normY = Math.min(1, Math.max(0, topPx / pageHeightPt));
+      const normW = Math.min(1 - normX, Math.max(0.003, itemW / pageWidthPt));
+      const normH = Math.min(1, Math.max(0.006, (fontSize * 1.12) / pageHeightPt));
+
+      if (isPointCoveredByWhiteout(normX + normW * 0.5, normY + normH * 0.5, page)) {
         continue;
       }
 
-      const fontSize = Math.max(6, Math.hypot(tr[0] ?? 11, tr[1] ?? 0));
-      tokens.push({
-        text: rawItem.str,
-        vx,
-        vy,
-        width: Math.max(0, rawItem.width ?? 0),
-        fontSize,
-      });
+      const fontName = 'fontName' in rawItem ? String(rawItem.fontName ?? '') : '';
+      const familyName = stylesRecord[fontName]?.fontFamily ?? '';
+      const combinedFontMeta = `${fontName} ${familyName}`.toLowerCase();
+      const isBold = /bold|black|heavy|demi|semibold/.test(combinedFontMeta);
+      const isItalic = /italic|oblique/.test(combinedFontMeta);
+
+      // Jika satu item teks berisi beberapa kolom yang dipisah >= 3 spasi, pecah proporsional
+      const rawStr = rawItem.str;
+      if (/\S\s{3,}\S/.test(rawStr)) {
+        const subRegex = /\S+(?:\s{1,2}\S+)*/g;
+        let m: RegExpExecArray | null;
+        const totalLen = Math.max(1, rawStr.length);
+        while ((m = subRegex.exec(rawStr)) !== null) {
+          const subText = m[0].trim();
+          if (!subText) continue;
+          const fracStart = m.index / totalLen;
+          const fracWidth = Math.max(0.02, m[0].length / totalLen);
+          tokens.push({
+            text: subText,
+            x: Math.min(1, normX + normW * fracStart),
+            y: normY,
+            width: Math.min(1, normW * fracWidth),
+            height: normH,
+            fontSizePt: fontSize,
+            bold: isBold,
+            italic: isItalic,
+          });
+          totalCharCount += subText.length;
+        }
+      } else {
+        const trimmed = rawStr.trim();
+        tokens.push({
+          text: trimmed,
+          x: normX,
+          y: normY,
+          width: normW,
+          height: normH,
+          fontSizePt: fontSize,
+          bold: isBold,
+          italic: isItalic,
+        });
+        totalCharCount += trimmed.length;
+      }
     }
 
     if (includeUserTextAnnotations) {
@@ -118,125 +236,85 @@ export async function extractStructuredDigitalBlocks(
         if (ann.type !== 'text' || !ann.text.trim()) continue;
         const lines = ann.text.split(/\r?\n/);
         lines.forEach((line, idx) => {
-          if (!line.trim()) return;
+          const clean = line.trim();
+          if (!clean) return;
+          const lineHNorm = (ann.fontSizePt * 1.2) / pageHeightPt;
           tokens.push({
-            text: line.trim(),
-            vx: ann.x * vp.width,
-            vy: ann.y * vp.height + (idx + 1) * ann.fontSizePt * 1.25,
-            width: ann.width * vp.width,
-            fontSize: ann.fontSizePt,
+            text: clean,
+            x: ann.x,
+            y: Math.min(0.98, ann.y + idx * lineHNorm * 1.15),
+            width: Math.max(0.04, ann.width),
+            height: Math.max(0.01, lineHNorm),
+            fontSizePt: ann.fontSizePt,
+            bold: ann.bold,
+            italic: ann.italic,
           });
+          totalCharCount += clean.length;
         });
       }
     }
   }
 
-  if (tokens.length === 0) {
-    return { blocks: [], totalCharCount: 0 };
-  }
-
-  // Urutkan dari atas ke bawah, lalu kiri ke kanan
-  tokens.sort((a, b) => (Math.abs(a.vy - b.vy) > 3 ? a.vy - b.vy : a.vx - b.vx));
-
-  interface VisualLine {
-    vy: number;
-    fontSize: number;
-    tokens: PositionedToken[];
-  }
-
-  const lines: VisualLine[] = [];
-  for (const tok of tokens) {
-    const last = lines[lines.length - 1];
-    if (last && Math.abs(tok.vy - last.vy) <= Math.max(4, last.fontSize * 0.48)) {
-      last.tokens.push(tok);
-      last.fontSize = Math.max(last.fontSize, tok.fontSize);
-    } else {
-      lines.push({
-        vy: tok.vy,
-        fontSize: tok.fontSize,
-        tokens: [tok],
-      });
-    }
-  }
-
-  const renderedLines = lines
-    .map((ln) => {
-      ln.tokens.sort((a, b) => a.vx - b.vx);
-      let combined = '';
-      for (let i = 0; i < ln.tokens.length; i++) {
-        const curr = ln.tokens[i];
-        if (i > 0) {
-          const prev = ln.tokens[i - 1];
-          const gap = curr.vx - (prev.vx + prev.width);
-          if (
-            gap > curr.fontSize * 0.16 &&
-            !combined.endsWith(' ') &&
-            !curr.text.startsWith(' ')
-          ) {
-            combined += ' ';
-          }
-        }
-        combined += curr.text;
-      }
-      return {
-        vy: ln.vy,
-        fontSize: ln.fontSize,
-        text: combined.replace(/\s+/g, ' ').trim(),
-      };
-    })
-    .filter((l) => l.text.length > 0);
-
-  if (renderedLines.length === 0) {
-    return { blocks: [], totalCharCount: 0 };
-  }
-
-  const sortedSizes = [...renderedLines.map((l) => l.fontSize)].sort((a, b) => a - b);
-  const medianSize = sortedSizes[Math.floor(sortedSizes.length / 2)] || 11;
-
-  const blocks: WordTextBlock[] = [];
-  let currentPara = '';
-  let prevVy = renderedLines[0].vy;
-  let prevSize = renderedLines[0].fontSize;
-
-  const flushParagraph = () => {
-    if (currentPara.trim()) {
-      blocks.push({ kind: 'paragraph', text: currentPara.trim() });
-    }
-    currentPara = '';
-  };
-
-  for (const ln of renderedLines) {
-    const isHeading1 = ln.fontSize >= medianSize * 1.38 && ln.text.length <= 120;
-    const isHeading2 =
-      !isHeading1 && ln.fontSize >= medianSize * 1.18 && ln.text.length <= 120;
-    const isBullet = /^([•\-*]|\d+[.)])\s+/.test(ln.text);
-    const verticalGap = ln.vy - prevVy;
-    const isParagraphBreak = verticalGap > Math.max(prevSize, ln.fontSize) * 1.65;
-
-    if (isHeading1 || isHeading2) {
-      flushParagraph();
-      blocks.push({
-        kind: isHeading1 ? 'heading1' : 'heading2',
-        text: ln.text,
-      });
-    } else if (isBullet || isParagraphBreak) {
-      flushParagraph();
-      currentPara = ln.text;
-    } else {
-      currentPara = currentPara ? `${currentPara} ${ln.text}` : ln.text;
-    }
-
-    prevVy = ln.vy;
-    prevSize = ln.fontSize;
-  }
-  flushParagraph();
-
-  const totalCharCount = blocks.reduce((sum, b) => sum + b.text.length, 0);
-  return { blocks, totalCharCount };
+  return { tokens, totalCharCount, pageWidthPt, pageHeightPt };
 }
 
 /**
- * Mengurai teks mentah hasil OCR Tesseract menjadi daftar blok paragraf & subjudul bersih.
+ * Mengekstrak blok teks digital terstruktur (kompatibel penuh dengan antarmuka WordTextBlock).
+ */
+export async function extractStructuredDigitalBlocks(
+  page: VirtualPage,
+  includeUserTextAnnotations: boolean
+): Promise<{
+  blocks: WordTextBlock[];
+  elements: WordLayoutElement[];
+  totalCharCount: number;
+}> {
+  const { tokens, totalCharCount } = await extractSpatialDigitalTokens(
+    page,
+    includeUserTextAnnotations
+  );
+  if (tokens.length === 0) {
+    return { blocks: [], elements: [], totalCharCount: 0 };
+  }
+
+  const elements = reconstructWordLayoutFromTokens(tokens, { preserveLayout: true });
+  const blocks = convertLayoutElementsToLegacyBlocks(elements);
+
+  return { blocks, elements, totalCharCount };
+}
+
+function convertLayoutElementsToLegacyBlocks(
+  elements: WordLayoutElement[]
+): WordTextBlock[] {
+  const blocks: WordTextBlock[] = [];
+  for (const el of elements) {
+    if (el.type === 'paragraph') {
+      blocks.push({
+        kind:
+          el.kind === 'heading1'
+            ? 'heading1'
+            : el.kind === 'heading2'
+              ? 'heading2'
+              : 'paragraph',
+        text: el.text,
+      });
+    } else {
+      for (const row of el.rows) {
+        const line = row
+          .map((c) => c.text.trim())
+          .filter(Boolean)
+          .join('  |  ');
+        if (line) {
+          blocks.push({ kind: 'paragraph', text: line });
+        }
+      }
+    }
+  }
+  return blocks;
+}
+
+/**
+ * Mengurai teks mentah hasil OCR Tesseract (fallback teks datar) menjadi daftar blok paragraf & subjudul bersih.
  */
 export function parseOcrTextToBlocks(rawText: string): WordTextBlock[] {
   const normalized = rawText
@@ -252,12 +330,11 @@ export function parseOcrTextToBlocks(rawText: string): WordTextBlock[] {
   for (const chunk of rawChunks) {
     const lines = chunk
       .split('\n')
-      .map((l) => l.replace(/\s+/g, ' ').trim())
-      .filter(Boolean);
+      .map((l) => cleanOcrLineText(l))
+      .filter((l) => l.length > 0 && !isDecorativeNoiseLine(l));
 
     if (lines.length === 0) continue;
 
-    // Jika 1 baris pendek huruf kapital semua, jadikan subjudul
     if (
       lines.length === 1 &&
       lines[0].length >= 4 &&
@@ -271,16 +348,18 @@ export function parseOcrTextToBlocks(rawText: string): WordTextBlock[] {
 
     let buffer = '';
     for (const ln of lines) {
-      if (/^([•\-*]|\d+[.)])\s+/.test(ln)) {
+      const isBulletOrKeyVal =
+        /^([•\-*]|\d+[.)])\s+/.test(ln) ||
+        /^[\p{L}\p{N} ./()-]{2,26}\s*:\s+.+$/u.test(ln);
+
+      if (isBulletOrKeyVal) {
         if (buffer) {
           blocks.push({ kind: 'paragraph', text: buffer });
           buffer = '';
         }
         blocks.push({ kind: 'paragraph', text: ln });
-      } else if (buffer.endsWith('-') && /^[a-z]/.test(ln)) {
-        buffer = buffer.slice(0, -1) + ln;
       } else {
-        buffer = buffer ? `${buffer} ${ln}` : ln;
+        buffer = buffer ? joinWrappedLinesSmart(buffer, ln) : ln;
       }
     }
     if (buffer) {
@@ -291,97 +370,57 @@ export function parseOcrTextToBlocks(rawText: string): WordTextBlock[] {
   return blocks;
 }
 
-async function renderVirtualPageToPngBytes(
-  page: VirtualPage,
-  includeUserEdits: boolean,
-  scale = 2.0
-): Promise<{ bytes: Uint8Array; widthPx: number; heightPx: number }> {
-  const pdfDoc = getCachedPdfProxy(page.sourceDocId);
-  if (!pdfDoc) {
-    throw new Error('Dokumen sumber PDF tidak tersedia di memori.');
-  }
+/**
+ * Mengubah daftar WordLayoutElement menjadi teks terformat bersih untuk pratinjau & fitur Salin Teks.
+ */
+export function formatLayoutElementsAsPlainText(
+  elements: WordLayoutElement[]
+): string {
+  const sections: string[] = [];
 
-  const pdfPage = await pdfDoc.getPage(page.sourcePageIndex + 1);
-  const effRot = getEffectiveRotation(page.baseRotation, page.addedRotation);
-  const viewport = pdfPage.getViewport({ scale, rotation: effRot });
-
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.floor(viewport.width));
-  canvas.height = Math.max(1, Math.floor(viewport.height));
-  const ctx = canvas.getContext('2d', { alpha: false });
-  if (!ctx) {
-    throw new Error('Gagal membuat canvas offscreen untuk OCR.');
-  }
-
-  await pdfPage.render({
-    canvas,
-    canvasContext: ctx,
-    viewport,
-  }).promise;
-
-  // Terapkan kotak Whiteout & Teks tambahan pengguna agar hasil OCR sesuai editan layar
-  if (includeUserEdits) {
-    for (const ann of page.annotations) {
-      if (ann.type === 'whiteout') {
-        ctx.fillStyle = ann.color || '#ffffff';
-        ctx.fillRect(
-          ann.x * canvas.width,
-          ann.y * canvas.height,
-          ann.width * canvas.width,
-          ann.height * canvas.height
-        );
-      } else if (ann.type === 'text' && ann.text.trim()) {
-        if (ann.backgroundColor && ann.backgroundColor !== 'transparent') {
-          ctx.fillStyle = ann.backgroundColor;
-          ctx.fillRect(
-            ann.x * canvas.width,
-            ann.y * canvas.height,
-            ann.width * canvas.width,
-            ann.height * canvas.height
-          );
-        }
-        ctx.fillStyle = ann.color || '#111827';
-        const pxSize = Math.round(ann.fontSizePt * scale);
-        ctx.font = `${ann.italic ? 'italic ' : ''}${ann.bold ? 'bold ' : ''}${pxSize}px Arial, sans-serif`;
-        const lines = ann.text.split(/\r?\n/);
-        lines.forEach((line, idx) => {
-          ctx.fillText(
-            line,
-            ann.x * canvas.width + 4,
-            ann.y * canvas.height + pxSize + idx * pxSize * 1.25
-          );
-        });
-      }
+  for (const el of elements) {
+    if (el.type === 'paragraph') {
+      sections.push(el.text);
+    } else {
+      const tableLines = el.rows.map((row) =>
+        row
+          .map((c) => c.text.trim())
+          .join(el.borderStyle === 'none' ? '\t' : '  |  ')
+          .trimEnd()
+      );
+      sections.push(tableLines.join('\n'));
     }
   }
 
-  const blob: Blob = await new Promise((resolve, reject) => {
-    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Gagal membuat PNG OCR.'))), 'image/png');
-  });
-
-  return {
-    bytes: new Uint8Array(await blob.arrayBuffer()),
-    widthPx: canvas.width,
-    heightPx: canvas.height,
-  };
+  return sections.join('\n\n').trim();
 }
 
-async function runOcrOnPngBytes(
+async function runOcrWithWordsOnPngBytes(
   imageBytes: Uint8Array,
-  lang: WordOcrLanguage
-): Promise<{ text: string; confidence: number }> {
+  lang: WordOcrLanguage,
+  effectiveDpi = 300
+): Promise<{ text: string; confidence: number; words: OcrWordBox[] }> {
   if (window.electronAPI) {
-    return window.electronAPI.recognizeOcr({ imageBytes, lang });
+    return window.electronAPI.recognizeOcr({
+      imageBytes,
+      lang,
+      includeWordBoxes: true,
+      dpi: effectiveDpi,
+    });
   }
 
-  // Fallback jika dibuka di browser biasa di luar Electron
   const worker = await createWorker(lang.split('+'));
   try {
+    await worker.setParameters({
+      user_defined_dpi: String(effectiveDpi),
+      preserve_interword_spaces: '1',
+    });
     const blob = new Blob([imageBytes.slice()], { type: 'image/png' });
-    const res = await worker.recognize(blob);
+    const res = await worker.recognize(blob, {}, { text: true, tsv: true });
     return {
       text: res.data.text ?? '',
       confidence: res.data.confidence ?? 0,
+      words: parseTsvFallbackInBrowser(res.data.tsv),
     };
   } finally {
     await worker.terminate();
@@ -389,13 +428,162 @@ async function runOcrOnPngBytes(
 }
 
 /**
- * Menyusun dokumen Microsoft Word (.docx) valid dari hasil ekstraksi/OCR lintas halaman.
+ * Menjalankan pratinjau OCR 300 DPI cepat untuk 1 halaman aktif (menampilkan gambar hasil pembersihan
+ * bayangan/pelurusan miring beserta hasil rekonstruksi teks dan tabel).
+ */
+export async function previewSinglePageOcr(
+  page: VirtualPage,
+  options: {
+    lang: WordOcrLanguage;
+    enhancePreset?: OcrEnhancePreset;
+    preserveLayout?: boolean;
+    includeUserTextAnnotations?: boolean;
+  }
+): Promise<SinglePageOcrPreviewResult> {
+  const rendered = await renderPageForOcr({
+    page,
+    includeUserEdits: options.includeUserTextAnnotations !== false,
+    targetDpi: 300,
+    preset: options.enhancePreset ?? 'auto-enhance',
+    enableDeskew: true,
+    includeDataUrl: true,
+  });
+
+  const ocrRes = await runOcrWithWordsOnPngBytes(
+    rendered.bytes,
+    options.lang,
+    rendered.effectiveDpi
+  );
+
+  const effRot = getEffectiveRotation(page.baseRotation, page.addedRotation);
+  const isRotated90 = effRot === 90 || effRot === 270;
+  const pageWidthPt = isRotated90 ? page.heightPt : page.widthPt;
+  const pageHeightPt = isRotated90 ? page.widthPt : page.heightPt;
+
+  let formattedText = '';
+  let tablesDetected = 0;
+
+  if (ocrRes.words.length > 0) {
+    const tokens = ocrWordsToSpatialTokens(
+      ocrRes.words,
+      rendered.widthPx,
+      rendered.heightPx,
+      pageWidthPt || 595.28,
+      pageHeightPt || 841.89
+    );
+    const elements = reconstructWordLayoutFromTokens(tokens, {
+      preserveLayout: options.preserveLayout !== false,
+    });
+    tablesDetected = elements.filter((e) => e.type === 'table').length;
+    formattedText = formatLayoutElementsAsPlainText(elements);
+  } else {
+    const fallbackBlocks = parseOcrTextToBlocks(ocrRes.text);
+    formattedText = fallbackBlocks.map((b) => b.text).join('\n\n');
+  }
+
+  return {
+    previewImageDataUrl: rendered.dataUrl ?? '',
+    formattedText,
+    confidence: Math.round(ocrRes.confidence * 10) / 10,
+    wordCount: ocrRes.words.length,
+    tablesDetected,
+    appliedSkewDeg: rendered.appliedSkewDeg,
+    effectiveDpi: rendered.effectiveDpi,
+  };
+}
+
+function mapDocxAlignment(align: WordParagraphAlignment) {
+  switch (align) {
+    case 'center':
+      return AlignmentType.CENTER;
+    case 'right':
+      return AlignmentType.RIGHT;
+    case 'justified':
+      return AlignmentType.JUSTIFIED;
+    default:
+      return AlignmentType.LEFT;
+  }
+}
+
+function buildDocxTableFromElement(tableEl: WordTableElement): Table {
+  // Lebar konten halaman A4 (11906 twips) dikurangi margin kiri+kanan (2 x 1080 twips) = 9746 twips
+  const totalBodyTwips = 9740;
+  const colTwips = tableEl.columnWidthsPct.map((pct) =>
+    Math.max(680, Math.round((pct / 100) * totalBodyTwips))
+  );
+
+  const subtleBorder =
+    tableEl.borderStyle === 'grid'
+      ? { style: BorderStyle.SINGLE, size: 4, color: 'CBD5E1' }
+      : { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' };
+
+  const bordersConfig = {
+    top: subtleBorder,
+    bottom: subtleBorder,
+    left: subtleBorder,
+    right: subtleBorder,
+    insideHorizontal: subtleBorder,
+    insideVertical: subtleBorder,
+  };
+
+  return new Table({
+    layout: TableLayoutType.FIXED,
+    width: { size: totalBodyTwips, type: WidthType.DXA },
+    columnWidths: colTwips,
+    borders: bordersConfig,
+    rows: tableEl.rows.map((row, rowIdx) => {
+      const isHeader = tableEl.hasHeaderRow && rowIdx === 0;
+      return new TableRow({
+        tableHeader: isHeader,
+        children: row.map((cell, colIdx) => {
+          const cellWidth = colTwips[colIdx] ?? Math.floor(totalBodyTwips / Math.max(1, row.length));
+          return new TableCell({
+            width: { size: cellWidth, type: WidthType.DXA },
+            shading: isHeader
+              ? { type: ShadingType.CLEAR, fill: 'F1F5F9', color: 'auto' }
+              : undefined,
+            margins: {
+              top: tableEl.borderStyle === 'grid' ? 75 : 35,
+              bottom: tableEl.borderStyle === 'grid' ? 75 : 35,
+              left: tableEl.borderStyle === 'grid' ? 110 : 40,
+              right: tableEl.borderStyle === 'grid' ? 110 : 80,
+            },
+            children: [
+              new Paragraph({
+                alignment:
+                  cell.alignment === 'right'
+                    ? AlignmentType.RIGHT
+                    : cell.alignment === 'center'
+                      ? AlignmentType.CENTER
+                      : AlignmentType.LEFT,
+                spacing: { after: 0, line: 250 },
+                children: [
+                  new TextRun({
+                    text: cell.text,
+                    bold: Boolean(cell.bold || isHeader),
+                    font: 'Calibri',
+                    size: 21, // 10.5 pt agar tabel muat proporsional
+                    color: '0F172A',
+                  }),
+                ],
+              }),
+            ],
+          });
+        }),
+      });
+    }),
+  });
+}
+
+/**
+ * Menyusun dokumen Microsoft Word (.docx) valid dari hasil ekstraksi/OCR lintas halaman,
+ * lengkap dengan dukungan Tabel, Kolom Formulir, Perataan Tengah/Kanan/Justify, dan Ukuran Font.
  */
 export async function buildDocxBytesFromPages(
   pagesContent: WordPageContent[],
   options: { documentTitle?: string; includePageImages?: boolean } = {}
 ): Promise<Uint8Array> {
-  const children: Paragraph[] = [];
+  const children: Array<Paragraph | Table> = [];
 
   pagesContent.forEach((pc, idx) => {
     if (idx > 0) {
@@ -425,7 +613,10 @@ export async function buildDocxBytesFromPages(
       );
     }
 
-    if (pc.blocks.length === 0 && !options.includePageImages) {
+    const hasRichElements = pc.elements && pc.elements.length > 0;
+    const hasLegacyBlocks = pc.blocks && pc.blocks.length > 0;
+
+    if (!hasRichElements && !hasLegacyBlocks && !options.includePageImages) {
       children.push(
         new Paragraph({
           children: [
@@ -442,6 +633,51 @@ export async function buildDocxBytesFromPages(
       return;
     }
 
+    if (hasRichElements && pc.elements) {
+      for (const el of pc.elements) {
+        if (el.type === 'table') {
+          children.push(buildDocxTableFromElement(el));
+          children.push(new Paragraph({ spacing: { after: 100 }, children: [] }));
+        } else {
+          const halfPtSize = Math.max(17, Math.min(48, Math.round(el.fontSizePt * 2)));
+          children.push(
+            new Paragraph({
+              heading:
+                el.kind === 'heading1'
+                  ? HeadingLevel.HEADING_1
+                  : el.kind === 'heading2'
+                    ? HeadingLevel.HEADING_2
+                    : undefined,
+              alignment: mapDocxAlignment(el.alignment),
+              indent: el.indentLeftTwips ? { left: el.indentLeftTwips } : undefined,
+              spacing: {
+                before: el.kind === 'heading1' ? 180 : el.kind === 'heading2' ? 140 : 0,
+                after: el.spaceAfterTwips ?? 120,
+                line: 268,
+              },
+              children: [
+                new TextRun({
+                  text: el.text,
+                  bold: Boolean(el.bold),
+                  italics: Boolean(el.italic),
+                  font: 'Calibri',
+                  size: halfPtSize,
+                  color:
+                    el.kind === 'heading1'
+                      ? '0F172A'
+                      : el.kind === 'heading2'
+                        ? '1E293B'
+                        : '111827',
+                }),
+              ],
+            })
+          );
+        }
+      }
+      return;
+    }
+
+    // Fallback kompatibilitas untuk blocks sederhana
     for (const block of pc.blocks) {
       if (block.kind === 'heading1') {
         children.push(
@@ -499,7 +735,16 @@ export async function buildDocxBytesFromPages(
     description: 'Dikonversi ke Microsoft Word (.docx) menggunakan HMW PDF Studio',
     sections: [
       {
-        properties: {},
+        properties: {
+          page: {
+            margin: {
+              top: 1080, // 0.75 inci
+              bottom: 1080,
+              left: 1080,
+              right: 1080,
+            },
+          },
+        },
         children,
       },
     ],
@@ -511,7 +756,7 @@ export async function buildDocxBytesFromPages(
 
 /**
  * Pipeline utama: mengonversi daftar VirtualPage menjadi file Word (.docx) menggunakan
- * mode Hybrid Otomatis, OCR Penuh, atau Teks Digital Cepat.
+ * pra-pemrosesan 300 DPI + Auto-Deskew + Rekonstruksi Tata Letak Spasial 2D & Tabel.
  */
 export async function convertVirtualPagesToWordDocx(
   pages: VirtualPage[],
@@ -528,6 +773,8 @@ export async function convertVirtualPagesToWordDocx(
   const results: WordPageContent[] = [];
   let ocrPagesCount = 0;
   let digitalPagesCount = 0;
+  const enhancePreset = options.enhancePreset ?? 'auto-enhance';
+  const preserveLayout = options.preserveLayout !== false;
 
   for (let i = 0; i < pages.length; i++) {
     if (options.signal?.aborted) {
@@ -539,22 +786,28 @@ export async function convertVirtualPagesToWordDocx(
 
     let useOcrForPage = options.mode === 'ocr-all';
     let digitalBlocks: WordTextBlock[] = [];
+    let digitalElements: WordLayoutElement[] = [];
 
     if (options.mode !== 'ocr-all') {
       options.onProgress?.({
         currentPage: pageNum,
         totalPages: pages.length,
         percent: Math.round((i / pages.length) * 100),
-        stageLabel: `Menganalisis lapisan teks Halaman ${pageNum}/${pages.length}...`,
+        stageLabel: `Menganalisis tata letak teks Halaman ${pageNum}/${pages.length}...`,
       });
 
-      const extracted = await extractStructuredDigitalBlocks(
+      const extracted = await extractSpatialDigitalTokens(
         vp,
         options.includeUserTextAnnotations
       );
-      digitalBlocks = extracted.blocks;
 
-      // Pada mode otomatis, jika karakter digital < 25 (misal dokumen hasil scan), jalankan OCR
+      if (extracted.tokens.length > 0) {
+        digitalElements = reconstructWordLayoutFromTokens(extracted.tokens, {
+          preserveLayout,
+        });
+        digitalBlocks = convertLayoutElementsToLegacyBlocks(digitalElements);
+      }
+
       if (options.mode === 'auto' && extracted.totalCharCount < 25) {
         useOcrForPage = true;
       }
@@ -566,25 +819,75 @@ export async function convertVirtualPagesToWordDocx(
       options.onProgress?.({
         currentPage: pageNum,
         totalPages: pages.length,
-        percent: Math.round(((i + 0.25) / pages.length) * 100),
-        stageLabel: `Menjalankan OCR (${options.lang}) pada Halaman ${pageNum}/${pages.length}...`,
+        percent: Math.round(((i + 0.15) / pages.length) * 100),
+        stageLabel: `Menajamkan gambar 300 DPI & meluruskan scan Halaman ${pageNum}/${pages.length}...`,
       });
 
-      const rendered = await renderVirtualPageToPngBytes(
-        vp,
-        options.includeUserTextAnnotations,
-        2.0
-      );
+      const rendered = await renderPageForOcr({
+        page: vp,
+        includeUserEdits: options.includeUserTextAnnotations,
+        targetDpi: 300,
+        preset: enhancePreset,
+        enableDeskew: true,
+      });
+
       if (options.includePageImages) {
-        snapshotPng = rendered;
+        // Gunakan resolusi visual bersih 150 DPI untuk lampiran gambar agar ukuran file .docx tetap hemat
+        const visualSnap = await renderPageForOcr({
+          page: vp,
+          includeUserEdits: options.includeUserTextAnnotations,
+          targetDpi: 150,
+          preset: 'clean-300dpi',
+          enableDeskew: false,
+        });
+        snapshotPng = {
+          bytes: visualSnap.bytes,
+          widthPx: visualSnap.widthPx,
+          heightPx: visualSnap.heightPx,
+        };
       }
 
       if (options.signal?.aborted) {
         throw new Error('Konversi Word dibatalkan oleh pengguna.');
       }
 
-      const ocrResult = await runOcrOnPngBytes(rendered.bytes, options.lang);
-      const ocrBlocks = parseOcrTextToBlocks(ocrResult.text);
+      options.onProgress?.({
+        currentPage: pageNum,
+        totalPages: pages.length,
+        percent: Math.round(((i + 0.45) / pages.length) * 100),
+        stageLabel: `Mengenali teks & tabel OCR (${options.lang}) Halaman ${pageNum}/${pages.length}...`,
+      });
+
+      const ocrResult = await runOcrWithWordsOnPngBytes(
+        rendered.bytes,
+        options.lang,
+        rendered.effectiveDpi
+      );
+
+      const effRot = getEffectiveRotation(vp.baseRotation, vp.addedRotation);
+      const isRot90 = effRot === 90 || effRot === 270;
+      const pWidthPt = (isRot90 ? vp.heightPt : vp.widthPt) || 595.28;
+      const pHeightPt = (isRot90 ? vp.widthPt : vp.heightPt) || 841.89;
+
+      let ocrElements: WordLayoutElement[] = [];
+      let ocrBlocks: WordTextBlock[] = [];
+
+      if (ocrResult.words.length > 0) {
+        const spatialTokens = ocrWordsToSpatialTokens(
+          ocrResult.words,
+          rendered.widthPx,
+          rendered.heightPx,
+          pWidthPt,
+          pHeightPt
+        );
+        ocrElements = reconstructWordLayoutFromTokens(spatialTokens, {
+          preserveLayout,
+        });
+        ocrBlocks = convertLayoutElementsToLegacyBlocks(ocrElements);
+      } else {
+        ocrBlocks = parseOcrTextToBlocks(ocrResult.text);
+      }
+
       ocrPagesCount++;
 
       results.push({
@@ -592,15 +895,23 @@ export async function convertVirtualPagesToWordDocx(
         sourceMethod: 'ocr',
         ocrConfidence: ocrResult.confidence,
         blocks: ocrBlocks,
+        elements: ocrElements.length > 0 ? ocrElements : undefined,
         snapshotPng,
       });
     } else {
       if (options.includePageImages) {
-        snapshotPng = await renderVirtualPageToPngBytes(
-          vp,
-          options.includeUserTextAnnotations,
-          1.5
-        );
+        const visualSnap = await renderPageForOcr({
+          page: vp,
+          includeUserEdits: options.includeUserTextAnnotations,
+          targetDpi: 150,
+          preset: 'clean-300dpi',
+          enableDeskew: false,
+        });
+        snapshotPng = {
+          bytes: visualSnap.bytes,
+          widthPx: visualSnap.widthPx,
+          heightPx: visualSnap.heightPx,
+        };
       }
       digitalPagesCount++;
 
@@ -608,6 +919,7 @@ export async function convertVirtualPagesToWordDocx(
         pageNumber: pageNum,
         sourceMethod: 'digital',
         blocks: digitalBlocks,
+        elements: digitalElements.length > 0 ? digitalElements : undefined,
         snapshotPng,
       });
     }
@@ -617,7 +929,7 @@ export async function convertVirtualPagesToWordDocx(
     currentPage: pages.length,
     totalPages: pages.length,
     percent: 96,
-    stageLabel: 'Menyusun dokumen Microsoft Word (.docx)...',
+    stageLabel: 'Menyusun tabel & tata letak Microsoft Word (.docx)...',
   });
 
   const docxBytes = await buildDocxBytesFromPages(results, {

@@ -486,6 +486,7 @@ function registerIpcHandlers(): void {
         imageBytes: Uint8Array;
         lang: OcrLanguageCode;
         includeWordBoxes?: boolean;
+        dpi?: number;
       }
     ) => {
       return recognizePageImageOffline(payload);

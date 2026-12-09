@@ -2,6 +2,20 @@
 
 Seluruh perubahan penting pada proyek **HMW PDF Studio** (*by **HMW Studios***) didokumentasikan di file ini.
 
+## [1.1.0] - 2026-12-09
+
+### Ditingkatkan
+- **Kualitas OCR HD 300 DPI & Pra-Pemrosesan Gambar Scan (`ocrImagePreprocess.ts`)**:
+  - Peningkatan resolusi render OCR otomatis ke **300 DPI penuh** (termasuk deteksi otomatis PDF scanner berukuran piksel mentah) dengan parameter engine `user_defined_dpi` dan `preserve_interword_spaces`.
+  - **Auto-Deskew Otomatis (`±6°`)**: Mendeteksi kemiringan halaman hasil scan/foto dan meluruskannya secara otomatis sebelum dipindai Tesseract (serta memetakan ulang kotak sorotan pencarian visual `Ctrl+F`).
+  - **Pembersihan Bayangan & Kertas Kuning/Abu-abu Berbasis *Integral Image***: Meratakan bayangan kamera, lipatan, serta bingkai tepi hitam scanner menjadi putih bersih sekaligus menajamkan tepi huruf (*Unsharp Mask* & mode khusus **Pemulihan Scan Buram / Fotokopi Gelap**).
+- **Rekonstruksi Tata Letak 2D & Tabel Microsoft Word (`wordLayoutBuilder.ts` & `pdfToWord.ts`)**:
+  - Menyusun ulang dokumen `.docx` dari koordinat kotak kata 2D (baik hasil TSV Tesseract OCR maupun lapisan PDF digital).
+  - Deteksi otomatis **Tabel Data Bergaris (`<w:tbl>`)**, **Kolom Formulir `Label : Nilai` Tanpa Garis**, **Kop Surat / Judul Rata Tengah**, **Teks Rata Kanan / Justify**, ukuran huruf proporsional, serta pelestarian tanda hubung kata ulang bahasa Indonesia (`undang-undang`, `masing-masing`).
+  - Pemfilteran noise simbol tepi scan & perbaikan karakter pipa di dalam kata (`pe|ayanan` → `pelayanan`, `|ndonesia` → `Indonesia`).
+- **Panel Pratinjau & Salin Teks OCR Langsung (`ExportWordOcrModal.tsx`)**:
+  - Uji hasil OCR halaman aktif lengkap dengan pratinjau citra 300 DPI bersih, lencana persentase keyakinan akurasi, sudut pelurusan miring, dan tombol **Salin Teks** instan.
+
 ## [1.0.0] - 2026-12-09
 
 ### Ditambahkan

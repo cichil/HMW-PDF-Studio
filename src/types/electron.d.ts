@@ -53,6 +53,10 @@ export interface OcrWordBox {
   top: number;
   width: number;
   height: number;
+  blockNum?: number;
+  parNum?: number;
+  lineNum?: number;
+  wordNum?: number;
 }
 
 export interface ElectronAPI {
@@ -75,6 +79,7 @@ export interface ElectronAPI {
     imageBytes: Uint8Array;
     lang: 'ind+eng' | 'ind' | 'eng';
     includeWordBoxes?: boolean;
+    dpi?: number;
   }) => Promise<{ text: string; confidence: number; words: OcrWordBox[] }>;
   getRecentFiles: () => Promise<RecentFileEntry[]>;
   togglePinRecentFile: (filePath: string) => Promise<RecentFileEntry[]>;

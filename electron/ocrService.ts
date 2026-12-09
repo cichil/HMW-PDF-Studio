@@ -1,12 +1,13 @@
 import path from 'node:path';
 import { app } from 'electron';
-import { createWorker, OEM, type Worker as TesseractWorker } from 'tesseract.js';
+import { createWorker, OEM, PSM, type Worker as TesseractWorker } from 'tesseract.js';
 import type { OcrWordBox } from '../src/types/electron';
 
 export type OcrLanguageCode = 'ind+eng' | 'ind' | 'eng';
 
 let activeWorker: TesseractWorker | null = null;
 let activeLang: OcrLanguageCode | null = null;
+let activeDpi = 300;
 let workerBusyQueue: Promise<unknown> = Promise.resolve();
 
 function resolveUnpackedElectronDir(): string {
@@ -21,6 +22,10 @@ export function getLocalOcrWorkerPath(): string {
   return path.join(resolveUnpackedElectronDir(), 'ocr-worker.cjs');
 }
 
+/**
+ * Mengurai output TSV Tesseract menjadi daftar kata lengkap dengan hierarki blok/paragraf/baris
+ * serta membuang artefak garis tepi / noise murni ber-confidence sangat rendah.
+ */
 export function parseTesseractTsvWords(tsv: string | null | undefined): OcrWordBox[] {
   if (!tsv) return [];
   const lines = tsv.split(/\r?\n/);
@@ -35,6 +40,10 @@ export function parseTesseractTsvWords(tsv: string | null | undefined): OcrWordB
     const text = cols.slice(11).join('\t').trim();
     if (!text) continue;
 
+    const blockNum = Number(cols[2]) || 0;
+    const parNum = Number(cols[3]) || 0;
+    const lineNum = Number(cols[4]) || 0;
+    const wordNum = Number(cols[5]) || 0;
     const left = Number(cols[6]) || 0;
     const top = Number(cols[7]) || 0;
     const width = Number(cols[8]) || 0;
@@ -42,6 +51,20 @@ export function parseTesseractTsvWords(tsv: string | null | undefined): OcrWordB
     const confidence = Number(cols[10]) || 0;
 
     if (width <= 0 || height <= 0) continue;
+
+    // Buang halusinasi garis bingkai / noise simbol tunggal tanpa huruf/angka dengan confidence sangat rendah
+    const hasAlphaNum = /[\p{L}\p{N}]/u.test(text);
+    if (!hasAlphaNum) {
+      const isCommonPunct = /^[:;.,!?()[\]/\\\-–—•*+%Rp$€£]+$/.test(text);
+      if (!isCommonPunct && confidence < 45) continue;
+      if (confidence < 18) continue;
+      // Garis vertikal tipis panjang dari bingkai tabel yang salah dibaca "|" atau "!"
+      if (height > width * 10 && confidence < 70) continue;
+    } else if (confidence >= 0 && confidence < 12 && text.length === 1) {
+      // Karakter tunggal ber-confidence hampir nol dari bintik scan
+      continue;
+    }
+
     words.push({
       text,
       confidence,
@@ -49,14 +72,26 @@ export function parseTesseractTsvWords(tsv: string | null | undefined): OcrWordB
       top,
       width,
       height,
+      blockNum,
+      parNum,
+      lineNum,
+      wordNum,
     });
   }
 
   return words;
 }
 
-async function ensureOcrWorker(lang: OcrLanguageCode): Promise<TesseractWorker> {
+async function ensureOcrWorker(lang: OcrLanguageCode, dpi = 300): Promise<TesseractWorker> {
+  const safeDpi = Math.max(72, Math.min(600, Math.round(dpi)));
+
   if (activeWorker && activeLang === lang) {
+    if (activeDpi !== safeDpi) {
+      await activeWorker.setParameters({
+        user_defined_dpi: String(safeDpi),
+      });
+      activeDpi = safeDpi;
+    }
     return activeWorker;
   }
 
@@ -86,8 +121,15 @@ async function ensureOcrWorker(lang: OcrLanguageCode): Promise<TesseractWorker> 
     },
   });
 
+  await created.setParameters({
+    tessedit_pageseg_mode: PSM.AUTO,
+    preserve_interword_spaces: '1',
+    user_defined_dpi: String(safeDpi),
+  });
+
   activeWorker = created;
   activeLang = lang;
+  activeDpi = safeDpi;
   return created;
 }
 
@@ -95,9 +137,11 @@ export function recognizePageImageOffline(params: {
   imageBytes: Uint8Array;
   lang: OcrLanguageCode;
   includeWordBoxes?: boolean;
+  dpi?: number;
 }): Promise<{ text: string; confidence: number; words: OcrWordBox[] }> {
   const run = async () => {
-    const worker = await ensureOcrWorker(params.lang);
+    const targetDpi = params.dpi ?? 300;
+    const worker = await ensureOcrWorker(params.lang, targetDpi);
     const imgBuffer = Buffer.from(params.imageBytes);
     const result = await worker.recognize(
       imgBuffer,
@@ -112,9 +156,17 @@ export function recognizePageImageOffline(params: {
       ? parseTesseractTsvWords(result.data.tsv)
       : [];
 
+    // Hitung rata-rata confidence berbobot kata bermakna agar lebih akurat daripada rata-rata blok kosong
+    let confidence = result.data.confidence ?? 0;
+    const alphaWords = words.filter((w) => w.confidence > 0 && /[\p{L}\p{N}]/u.test(w.text));
+    if (alphaWords.length > 0) {
+      const sumConf = alphaWords.reduce((acc, w) => acc + w.confidence, 0);
+      confidence = Math.round((sumConf / alphaWords.length) * 10) / 10;
+    }
+
     return {
       text: result.data.text ?? '',
-      confidence: result.data.confidence ?? 0,
+      confidence,
       words,
     };
   };

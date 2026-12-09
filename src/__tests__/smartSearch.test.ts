@@ -7,12 +7,14 @@ import {
 import { parseTesseractTsvWords } from '../../electron/ocrService';
 
 describe('smartSearch visual word boxes, OCR TSV parsing, and fuzzy scan matching', () => {
-  it('parses level-5 word bounding boxes from Tesseract TSV output', () => {
+  it('parses level-5 word bounding boxes and hierarchy from Tesseract TSV while filtering border noise', () => {
     const sampleTsv = [
       'level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext',
       '1\t1\t0\t0\t0\t0\t0\t0\t1000\t1400\t-1\t',
       '5\t1\t1\t1\t1\t1\t120\t200\t180\t36\t95.2\tFAKTUR',
       '5\t1\t1\t1\t1\t2\t320\t200\t240\t36\t92.8\tPEMBAYARAN',
+      '5\t1\t2\t1\t1\t1\t4\t10\t4\t900\t14.0\t|',
+      '5\t1\t2\t1\t1\t2\t500\t1380\t40\t8\t9.5\t~~~',
     ].join('\n');
 
     const words = parseTesseractTsvWords(sampleTsv);
@@ -24,6 +26,10 @@ describe('smartSearch visual word boxes, OCR TSV parsing, and fuzzy scan matchin
       top: 200,
       width: 180,
       height: 36,
+      blockNum: 1,
+      parNum: 1,
+      lineNum: 1,
+      wordNum: 1,
     });
     expect(words[1].text).toBe('PEMBAYARAN');
   });

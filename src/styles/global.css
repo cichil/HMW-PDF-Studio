@@ -1121,3 +1121,16 @@ textarea {
   border-color: var(--danger);
   color: var(--danger);
 }
+
+@keyframes hmwSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spin-icon {
+  animation: hmwSpin 0.9s linear infinite;
+}
