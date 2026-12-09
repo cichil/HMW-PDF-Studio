@@ -149,7 +149,11 @@ export const PdfViewport: React.FC<PdfViewportProps> = ({ registerPageElement })
         <div className="stamp-placement-banner">
           <span>
             Klik pada area halaman mana saja untuk menempelkan{' '}
-            {pendingStampImage.isSignature ? 'Tanda Tangan' : 'Gambar'}
+            {pendingStampImage.isSignature
+              ? 'Tanda Tangan'
+              : pendingStampImage.isStamp
+                ? 'Stempel Bisnis'
+                : 'Gambar'}
           </span>
           <button
             type="button"
@@ -170,6 +174,7 @@ export const PdfViewport: React.FC<PdfViewportProps> = ({ registerPageElement })
           key={page.id}
           page={page}
           pageNumber={idx + 1}
+          totalPages={pages.length}
           scale={zoom}
           isActive={page.id === activePageId}
           registerPageElement={registerPageElement}

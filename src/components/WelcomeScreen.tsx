@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import {
   ArrowUpRight,
+  Columns2,
   FilePlus2,
   FileText,
   Files,
   FolderOpen,
   History,
+  ImagePlus,
   Moon,
   Star,
   Sun,
@@ -39,6 +41,8 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   const toggleTheme = useDocumentStore((s) => s.toggleTheme);
   const historyModalOpen = useDocumentStore((s) => s.historyModalOpen);
   const setHistoryModalOpen = useDocumentStore((s) => s.setHistoryModalOpen);
+  const openConvertSuiteModal = useDocumentStore((s) => s.openConvertSuiteModal);
+  const setCompareModalOpen = useDocumentStore((s) => s.setCompareModalOpen);
   const [recentFiles, setRecentFiles] = useState<RecentFileEntry[]>([]);
 
   useEffect(() => {
@@ -412,6 +416,48 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                   Mulai dari halaman kertas A4 putih bersih siap diedit.
                 </div>
               </div>
+            </button>
+          </div>
+
+          {/* Quick Pro Pills: Gambar ke PDF & Bandingkan 2 PDF */}
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 8,
+              flexWrap: 'wrap',
+              marginTop: 4,
+              position: 'relative',
+              zIndex: 1,
+            }}
+          >
+            <button
+              type="button"
+              className="tb-btn"
+              style={{
+                background: 'rgba(255, 255, 255, 0.65)',
+                border: '1px solid rgba(255, 255, 255, 0.85)',
+                color: '#15161b',
+              }}
+              onClick={() => openConvertSuiteModal('img2pdf')}
+            >
+              <ImagePlus size={14} style={{ color: '#3f72c4' }} />
+              <span>Gambar ke PDF (JPG / PNG / WebP)</span>
+            </button>
+
+            <button
+              type="button"
+              className="tb-btn"
+              style={{
+                background: 'rgba(255, 255, 255, 0.65)',
+                border: '1px solid rgba(255, 255, 255, 0.85)',
+                color: '#15161b',
+              }}
+              onClick={() => setCompareModalOpen(true)}
+            >
+              <Columns2 size={14} style={{ color: '#2c8f60' }} />
+              <span>Bandingkan 2 Dokumen PDF</span>
             </button>
           </div>
         </div>

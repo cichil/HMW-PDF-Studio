@@ -7,8 +7,14 @@ export type ToolMode =
   | 'whiteout'
   | 'highlight'
   | 'draw'
+  | 'rect'
+  | 'ellipse'
+  | 'arrow'
+  | 'note'
+  | 'redact'
   | 'image'
-  | 'signature';
+  | 'signature'
+  | 'stamp';
 
 export type FontFamilyOption = 'Helvetica' | 'TimesRoman' | 'Courier';
 
@@ -46,11 +52,39 @@ export interface FreehandAnnotation extends BaseAnnotation {
   opacity: number;
 }
 
+export interface ShapeAnnotation extends BaseAnnotation {
+  type: 'rect' | 'ellipse' | 'arrow';
+  color: string;
+  fillColor?: string;
+  strokeWidthPt: number;
+  opacity: number;
+  /** Khusus tipe 'arrow': titik awal & akhir ternormalisasi [0..1] */
+  startX?: number;
+  startY?: number;
+  endX?: number;
+  endY?: number;
+}
+
+export interface StickyNoteAnnotation extends BaseAnnotation {
+  type: 'note';
+  text: string;
+  color: string;
+  createdAt: number;
+  isOpen?: boolean;
+}
+
+export interface RedactAnnotation extends BaseAnnotation {
+  type: 'redact';
+  fillColor: string;
+  overlayLabel?: string;
+}
+
 export interface ImageAnnotation extends BaseAnnotation {
   type: 'image';
   dataUrl: string;
   mimeType: 'image/png' | 'image/jpeg';
   isSignature?: boolean;
+  isStamp?: boolean;
   opacity: number;
 }
 
@@ -58,7 +92,60 @@ export type PageAnnotation =
   | TextAnnotation
   | BoxAnnotation
   | FreehandAnnotation
+  | ShapeAnnotation
+  | StickyNoteAnnotation
+  | RedactAnnotation
   | ImageAnnotation;
+
+export interface PageCropInsets {
+  /** Margin pemotongan visual ternormalisasi [0..0.45] dari masing-masing sisi */
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
+export interface DocumentWatermarkConfig {
+  enabled: boolean;
+  kind: 'text' | 'image';
+  text: string;
+  imageDataUrl?: string;
+  imageMimeType?: 'image/png' | 'image/jpeg';
+  color: string;
+  fontSizePt: number;
+  opacity: number;
+  rotationDeg: number;
+  layout: 'center' | 'tiled';
+  pageScope: 'all' | 'custom';
+  customRange: string;
+}
+
+export type PageNumberPosition =
+  | 'bottom-center'
+  | 'bottom-right'
+  | 'bottom-left'
+  | 'top-center'
+  | 'top-right'
+  | 'top-left';
+
+export type PageNumberFormat =
+  | 'halaman-n-dari-total'
+  | 'n-slash-total'
+  | 'dash-n-dash'
+  | 'number-only';
+
+export interface DocumentPageNumberConfig {
+  enabled: boolean;
+  position: PageNumberPosition;
+  format: PageNumberFormat;
+  startNumber: number;
+  skipFirstPage: boolean;
+  headerText: string;
+  includeDate: boolean;
+  fontSizePt: number;
+  color: string;
+  marginPt: number;
+}
 
 export interface PdfFormFieldOption {
   exportValue: string;
@@ -118,6 +205,7 @@ export interface VirtualPage {
   heightPt: number;
   cropXPt: number;
   cropYPt: number;
+  cropInsets?: PageCropInsets;
   annotations: PageAnnotation[];
   formValues: Record<string, string | boolean>;
 }
@@ -134,6 +222,11 @@ export interface ToolStyleSettings {
   highlightOpacity: number;
   drawColor: string;
   drawStrokeWidthPt: number;
+  shapeColor: string;
+  shapeFillColor: string;
+  shapeStrokeWidthPt: number;
+  noteColor: string;
+  redactColor: string;
 }
 
 export interface NormalizedHighlightRect {

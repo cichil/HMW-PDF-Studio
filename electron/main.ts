@@ -2,6 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from 'electron';
 import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import type {
   MenuActionType,
   OpenedFilePayload,
@@ -97,6 +98,24 @@ async function readPdfPayload(filePath: string): Promise<OpenedFilePayload | nul
   }
 }
 
+async function readImagePayload(fp: string): Promise<OpenedImagePayload> {
+  const buf = await fs.readFile(fp);
+  const ext = path.extname(fp).toLowerCase();
+  const mimeType =
+    ext === '.png'
+      ? 'image/png'
+      : ext === '.webp'
+        ? 'image/webp'
+        : 'image/jpeg';
+  const dataUrl = `data:${mimeType};base64,${buf.toString('base64')}`;
+  return {
+    fileName: path.basename(fp),
+    mimeType,
+    bytes: new Uint8Array(buf),
+    dataUrl,
+  };
+}
+
 function sendMenuAction(action: MenuActionType): void {
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('menu:action', action);
@@ -114,6 +133,10 @@ function buildIndonesianMenu(): void {
           click: () => sendMenuAction('open'),
         },
         {
+          label: 'Gambar ke PDF (JPG / PNG / WebP)...',
+          click: () => sendMenuAction('images-to-pdf'),
+        },
+        {
           label: 'Riwayat Dokumen & Edit...',
           accelerator: 'CmdOrCtrl+H',
           click: () => sendMenuAction('open-history'),
@@ -122,16 +145,6 @@ function buildIndonesianMenu(): void {
           label: 'Tab PDF Kosong Baru',
           accelerator: 'CmdOrCtrl+N',
           click: () => sendMenuAction('new-blank'),
-        },
-        {
-          label: 'Gabung PDF ke Dokumen Aktif (Merge)...',
-          accelerator: 'CmdOrCtrl+M',
-          click: () => sendMenuAction('merge'),
-        },
-        {
-          label: 'Split / Ekstrak Halaman...',
-          accelerator: 'CmdOrCtrl+Shift+E',
-          click: () => sendMenuAction('split'),
         },
         { type: 'separator' },
         {
@@ -145,14 +158,9 @@ function buildIndonesianMenu(): void {
           click: () => sendMenuAction('save-as'),
         },
         {
-          label: 'Proteksi & Password PDF...',
-          accelerator: 'CmdOrCtrl+Shift+P',
-          click: () => sendMenuAction('protect-pdf'),
-        },
-        {
-          label: 'Konversi ke Word (.docx / OCR)...',
-          accelerator: 'CmdOrCtrl+Shift+W',
-          click: () => sendMenuAction('export-word'),
+          label: 'Cetak Dokumen (Print)...',
+          accelerator: 'CmdOrCtrl+P',
+          click: () => sendMenuAction('print'),
         },
         { type: 'separator' },
         {
@@ -192,15 +200,34 @@ function buildIndonesianMenu(): void {
         },
         { type: 'separator' },
         {
-          label: 'Cari Teks...',
+          label: 'Cari Teks & OCR Gambar...',
           accelerator: 'CmdOrCtrl+F',
           click: () => sendMenuAction('find'),
+        },
+        {
+          label: 'Pustaka Stempel Bisnis...',
+          click: () => sendMenuAction('stamp-library'),
         },
       ],
     },
     {
       label: 'Halaman',
       submenu: [
+        {
+          label: 'Gabung PDF ke Dokumen Aktif (Merge)...',
+          accelerator: 'CmdOrCtrl+M',
+          click: () => sendMenuAction('merge'),
+        },
+        {
+          label: 'Split / Ekstrak Halaman...',
+          accelerator: 'CmdOrCtrl+Shift+E',
+          click: () => sendMenuAction('split'),
+        },
+        {
+          label: 'Potong Margin Halaman (Crop)...',
+          click: () => sendMenuAction('crop-pages'),
+        },
+        { type: 'separator' },
         {
           label: 'Putar Kiri (-90°)',
           accelerator: 'CmdOrCtrl+Shift+L',
@@ -220,6 +247,48 @@ function buildIndonesianMenu(): void {
           label: 'Kelola Grid Halaman',
           accelerator: 'CmdOrCtrl+G',
           click: () => sendMenuAction('grid-view'),
+        },
+      ],
+    },
+    {
+      label: 'Alat Pro',
+      submenu: [
+        {
+          label: 'Kompres Ukuran PDF...',
+          click: () => sendMenuAction('compress-pdf'),
+        },
+        {
+          label: 'Watermark & Nomor Halaman Otomatis...',
+          click: () => sendMenuAction('watermark-pagenum'),
+        },
+        {
+          label: 'Proteksi & Password PDF (AES-256)...',
+          accelerator: 'CmdOrCtrl+Shift+P',
+          click: () => sendMenuAction('protect-pdf'),
+        },
+        { type: 'separator' },
+        {
+          label: 'Konversi PDF ke Word (.docx / OCR 300 DPI)...',
+          accelerator: 'CmdOrCtrl+Shift+W',
+          click: () => sendMenuAction('export-word'),
+        },
+        {
+          label: 'Konversi PDF ke Excel (.xlsx / Tabel OCR)...',
+          click: () => sendMenuAction('export-excel'),
+        },
+        {
+          label: 'Ekspor PDF ke Gambar HD (PNG / JPG 300 DPI)...',
+          click: () => sendMenuAction('pdf-to-images'),
+        },
+        {
+          label: 'Buat Searchable PDF (Suntik Lapisan Teks OCR)...',
+          click: () => sendMenuAction('searchable-pdf'),
+        },
+        { type: 'separator' },
+        {
+          label: 'Bandingkan 2 Dokumen PDF (Split-Screen)...',
+          accelerator: 'CmdOrCtrl+Shift+C',
+          click: () => sendMenuAction('compare-pdfs'),
         },
       ],
     },
@@ -269,7 +338,7 @@ function buildIndonesianMenu(): void {
               title: 'Tentang HMW PDF Studio',
               message: `HMW PDF Studio v${app.getVersion()} — HMW Studios`,
               detail:
-                'Bagian dari produk HMW Studios.\nAplikasi desktop lokal untuk membaca, memutar, mengedit, mengisi formulir, menghapus halaman, memisahkan, dan menggabungkan dokumen PDF secara offline.',
+                'Bagian dari produk HMW Studios.\nStudio PDF Desktop lokal lengkap: Baca Multi-Tab, Edit, Kompres, Watermark & Nomor Halaman, Crop, Stempel, Sensor Permanen (True Redaction), AES-256 Password, Bandingkan PDF, serta Konversi Word/Excel/Searchable OCR 300 DPI secara 100% offline.',
             });
           },
         },
@@ -283,8 +352,8 @@ function buildIndonesianMenu(): void {
 
 async function createMainWindow(): Promise<void> {
   mainWindow = new BrowserWindow({
-    width: 1380,
-    height: 880,
+    width: 1400,
+    height: 890,
     minWidth: 960,
     minHeight: 620,
     title: 'HMW PDF Studio — HMW Studios',
@@ -373,22 +442,22 @@ function registerIpcHandlers(): void {
       properties: ['openFile'],
     });
     if (res.canceled || res.filePaths.length === 0) return null;
-    const fp = res.filePaths[0];
-    const buf = await fs.readFile(fp);
-    const ext = path.extname(fp).toLowerCase();
-    const mimeType =
-      ext === '.png'
-        ? 'image/png'
-        : ext === '.webp'
-          ? 'image/webp'
-          : 'image/jpeg';
-    const dataUrl = `data:${mimeType};base64,${buf.toString('base64')}`;
-    return {
-      fileName: path.basename(fp),
-      mimeType,
-      bytes: new Uint8Array(buf),
-      dataUrl,
-    };
+    return readImagePayload(res.filePaths[0]);
+  });
+
+  ipcMain.handle('dialog:openMultiImages', async (): Promise<OpenedImagePayload[]> => {
+    if (!mainWindow) return [];
+    const res = await dialog.showOpenDialog(mainWindow, {
+      title: 'Pilih Satu atau Beberapa Gambar untuk Dijadikan PDF',
+      filters: [{ name: 'Gambar (PNG, JPG, WebP)', extensions: ['png', 'jpg', 'jpeg', 'webp'] }],
+      properties: ['openFile', 'multiSelections'],
+    });
+    if (res.canceled || res.filePaths.length === 0) return [];
+    const items: OpenedImagePayload[] = [];
+    for (const fp of res.filePaths) {
+      items.push(await readImagePayload(fp));
+    }
+    return items;
   });
 
   ipcMain.handle(
@@ -451,6 +520,29 @@ function registerIpcHandlers(): void {
   );
 
   ipcMain.handle(
+    'dialog:saveBinaryFilesToFolder',
+    async (
+      _event,
+      payload: { files: Array<{ fileName: string; bytes: Uint8Array }>; title?: string }
+    ): Promise<{ saved: boolean; folderPath?: string; count: number }> => {
+      if (!mainWindow) return { saved: false, count: 0 };
+      const res = await dialog.showOpenDialog(mainWindow, {
+        title: payload.title ?? 'Pilih Folder Tujuan Penyimpanan File',
+        properties: ['openDirectory', 'createDirectory'],
+      });
+      if (res.canceled || res.filePaths.length === 0) {
+        return { saved: false, count: 0 };
+      }
+      const folderPath = res.filePaths[0];
+      for (const f of payload.files) {
+        const safeName = f.fileName.replace(/[<>:"/\\|?*]+/g, '_');
+        await fs.writeFile(path.join(folderPath, safeName), Buffer.from(f.bytes));
+      }
+      return { saved: true, folderPath, count: payload.files.length };
+    }
+  );
+
+  ipcMain.handle(
     'dialog:saveDocx',
     async (
       _event,
@@ -475,6 +567,71 @@ function registerIpcHandlers(): void {
         filePath: targetPath,
         fileName: path.basename(targetPath),
       };
+    }
+  );
+
+  ipcMain.handle(
+    'dialog:saveXlsx',
+    async (
+      _event,
+      payload: { bytes: Uint8Array; defaultPath?: string }
+    ): Promise<{ saved: boolean; filePath?: string; fileName?: string }> => {
+      if (!mainWindow) return { saved: false };
+      const res = await dialog.showSaveDialog(mainWindow, {
+        title: 'Simpan Spreadsheet Microsoft Excel (.xlsx)',
+        defaultPath: payload.defaultPath || 'Hasil-Tabel.xlsx',
+        filters: [{ name: 'Microsoft Excel (*.xlsx)', extensions: ['xlsx'] }],
+      });
+      if (res.canceled || !res.filePath) {
+        return { saved: false };
+      }
+      let targetPath = res.filePath;
+      if (!targetPath.toLowerCase().endsWith('.xlsx')) {
+        targetPath += '.xlsx';
+      }
+      await fs.writeFile(targetPath, Buffer.from(payload.bytes));
+      return {
+        saved: true,
+        filePath: targetPath,
+        fileName: path.basename(targetPath),
+      };
+    }
+  );
+
+  ipcMain.handle(
+    'window:printPdf',
+    async (
+      _event,
+      payload: { bytes: Uint8Array; documentName?: string }
+    ): Promise<{ printed: boolean }> => {
+      try {
+        const tempPdfPath = path.join(
+          app.getPath('temp'),
+          `hmw-print-${Date.now()}.pdf`
+        );
+        await fs.writeFile(tempPdfPath, Buffer.from(payload.bytes));
+
+        const printWin = new BrowserWindow({
+          width: 980,
+          height: 760,
+          title: `Pratinjau Cetak — ${payload.documentName || 'Dokumen PDF'}`,
+          icon: resolveAppIcon(),
+          autoHideMenuBar: true,
+          webPreferences: {
+            plugins: true,
+          },
+        });
+
+        await printWin.loadURL(pathToFileURL(tempPdfPath).toString());
+
+        printWin.on('closed', () => {
+          fs.unlink(tempPdfPath).catch(() => undefined);
+        });
+
+        return { printed: true };
+      } catch {
+        return { printed: false };
+      }
     }
   );
 

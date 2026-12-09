@@ -1,12 +1,18 @@
 import React, { useEffect, useState } from 'react';
 import {
+  ArrowUpRight,
   ChevronLeft,
   ChevronRight,
+  Circle,
+  Columns2,
+  Crop,
   Download,
   Eraser,
   FilePlus,
+  FileSpreadsheet,
   FolderOpen,
   Hand,
+  Hash,
   Highlighter,
   History,
   ImagePlus,
@@ -14,6 +20,7 @@ import {
   Lock,
   LockOpen,
   Maximize2,
+  MessageSquare,
   Minimize2,
   Moon,
   MoonStar,
@@ -22,6 +29,7 @@ import {
   PanelRight,
   PenLine,
   PenTool,
+  Printer,
   Redo2,
   RotateCcw,
   RotateCw,
@@ -29,6 +37,9 @@ import {
   ScanText,
   Scissors,
   Search,
+  ShieldAlert,
+  Square,
+  Stamp,
   Sun,
   Trash2,
   Type,
@@ -44,6 +55,7 @@ interface TopToolbarProps {
   onOpenPdf: () => void;
   onMergePdf: (position: MergePosition) => void;
   onSavePdf: (forceSaveAs: boolean) => void;
+  onPrintPdf: () => void;
   onInsertImage: () => void;
   onJumpToPageIndex: (zeroBasedIdx: number) => void;
 }
@@ -52,6 +64,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
   onOpenPdf,
   onMergePdf,
   onSavePdf,
+  onPrintPdf,
   onInsertImage,
   onJumpToPageIndex,
 }) => {
@@ -94,7 +107,16 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
   const setWordOcrModalOpen = useDocumentStore((s) => s.setWordOcrModalOpen);
   const setProtectModalOpen = useDocumentStore((s) => s.setProtectModalOpen);
   const setHistoryModalOpen = useDocumentStore((s) => s.setHistoryModalOpen);
+  const setCompressModalOpen = useDocumentStore((s) => s.setCompressModalOpen);
+  const setWatermarkModalOpen = useDocumentStore((s) => s.setWatermarkModalOpen);
+  const openConvertSuiteModal = useDocumentStore((s) => s.openConvertSuiteModal);
+  const setCropModalOpen = useDocumentStore((s) => s.setCropModalOpen);
+  const setStampModalOpen = useDocumentStore((s) => s.setStampModalOpen);
+  const setCompareModalOpen = useDocumentStore((s) => s.setCompareModalOpen);
+
   const securityConfig = useDocumentStore((s) => s.securityConfig);
+  const watermarkConfig = useDocumentStore((s) => s.watermarkConfig);
+  const pageNumberConfig = useDocumentStore((s) => s.pageNumberConfig);
 
   const activeIndex = Math.max(
     0,
@@ -118,6 +140,10 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
       setSignatureModalOpen(true);
       return;
     }
+    if (tool === 'stamp') {
+      setStampModalOpen(true);
+      return;
+    }
     setActiveTool(tool);
   };
 
@@ -132,7 +158,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
 
   return (
     <header className="top-toolbar">
-      {/* Brand Chip + Panel & File Actions */}
+      {/* Brand Chip + Panel, File & Pro Studio Actions */}
       <div className="toolbar-group">
         <div
           title="HMW PDF Studio — by HMW Studios"
@@ -181,7 +207,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
               borderRadius: 9999,
             }}
           >
-            v{typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.3.0'}
+            v{typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '2.0.0'}
           </span>
         </div>
 
@@ -191,7 +217,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           onClick={toggleSidebar}
           title="Tampilkan / Sembunyikan Panel Halaman"
         >
-          <PanelLeft size={16} />
+          <PanelLeft size={15} />
         </button>
 
         <button
@@ -200,7 +226,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           onClick={onOpenPdf}
           title="Buka Dokumen PDF (Ctrl+O)"
         >
-          <FolderOpen size={16} />
+          <FolderOpen size={15} />
           <span className="tb-label">Buka</span>
         </button>
 
@@ -210,7 +236,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           onClick={() => setHistoryModalOpen(true)}
           title="Buka Riwayat Dokumen & Riwayat Edit (Ctrl+H)"
         >
-          <History size={16} />
+          <History size={15} />
           <span className="tb-label">Riwayat</span>
         </button>
 
@@ -220,8 +246,8 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           onClick={() => onMergePdf('after-active')}
           title="Gabungkan PDF lain setelah halaman aktif (Ctrl+M)"
         >
-          <FilePlus size={16} />
-          <span className="tb-label">Gabung PDF</span>
+          <FilePlus size={15} />
+          <span className="tb-label">Gabung</span>
         </button>
 
         <button
@@ -231,8 +257,30 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           disabled={pages.length === 0}
           title="Split atau Ekstrak Halaman PDF (Ctrl+Shift+E)"
         >
-          <Scissors size={16} />
+          <Scissors size={15} />
           <span className="tb-label">Split</span>
+        </button>
+
+        <button
+          type="button"
+          className="tb-btn"
+          onClick={() => setCompressModalOpen(true)}
+          disabled={pages.length === 0}
+          title="Kompres & Kecilkan Ukuran File PDF"
+        >
+          <Minimize2 size={14} />
+          <span className="tb-label">Kompres</span>
+        </button>
+
+        <button
+          type="button"
+          className={`tb-btn ${watermarkConfig.enabled || pageNumberConfig.enabled ? 'active' : ''}`}
+          onClick={() => setWatermarkModalOpen(true)}
+          disabled={pages.length === 0}
+          title="Pasang Watermark & Nomor Halaman Otomatis"
+        >
+          <Hash size={14} />
+          <span className="tb-label">Watermark &amp; No.</span>
         </button>
 
         <button
@@ -240,10 +288,21 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           className="tb-btn"
           onClick={() => setWordOcrModalOpen(true)}
           disabled={pages.length === 0}
-          title="Konversi PDF ke Microsoft Word (.docx) dengan OCR Offline (Ctrl+Shift+W)"
+          title="Konversi PDF ke Microsoft Word (.docx) dengan OCR HD 300 DPI (Ctrl+Shift+W)"
         >
-          <ScanText size={16} />
-          <span className="tb-label">Ke Word (OCR)</span>
+          <ScanText size={15} />
+          <span className="tb-label">Word (OCR)</span>
+        </button>
+
+        <button
+          type="button"
+          className="tb-btn"
+          onClick={() => openConvertSuiteModal('excel')}
+          disabled={pages.length === 0}
+          title="Konversi PDF ke Excel (.xlsx), Gambar HD, Gambar ke PDF & Searchable OCR PDF"
+        >
+          <FileSpreadsheet size={15} />
+          <span className="tb-label">Excel &amp; Konversi</span>
         </button>
 
         <button
@@ -251,12 +310,32 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           className={`tb-btn ${securityConfig.enabled ? 'active' : ''}`}
           onClick={() => setProtectModalOpen(true)}
           disabled={pages.length === 0}
-          title="Kunci PDF dengan Password atau Buka Kunci Password (Ctrl+Shift+P)"
+          title="Kunci PDF dengan Password AES-256 atau Hapus Password (Ctrl+Shift+P)"
         >
-          {securityConfig.enabled ? <Lock size={15} /> : <LockOpen size={15} />}
+          {securityConfig.enabled ? <Lock size={14} /> : <LockOpen size={14} />}
           <span className="tb-label">
             {securityConfig.enabled ? 'Terkunci' : 'Proteksi'}
           </span>
+        </button>
+
+        <button
+          type="button"
+          className="tb-btn"
+          onClick={() => setCompareModalOpen(true)}
+          title="Bandingkan 2 Dokumen PDF Berdampingan (Ctrl+Shift+C)"
+        >
+          <Columns2 size={15} />
+          <span className="tb-label">Bandingkan</span>
+        </button>
+
+        <button
+          type="button"
+          className="tb-btn"
+          onClick={onPrintPdf}
+          disabled={pages.length === 0}
+          title="Cetak Dokumen PDF (Ctrl+P)"
+        >
+          <Printer size={15} />
         </button>
 
         <button
@@ -266,7 +345,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           disabled={pages.length === 0}
           title="Simpan PDF (Ctrl+S)"
         >
-          <Save size={16} />
+          <Save size={15} />
           <span className="tb-label">Simpan</span>
         </button>
 
@@ -277,7 +356,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           disabled={pages.length === 0}
           title="Simpan Sebagai File Baru (Ctrl+Shift+S)"
         >
-          <Download size={16} />
+          <Download size={15} />
         </button>
       </div>
 
@@ -292,7 +371,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           disabled={past.length === 0}
           title="Urungkan / Undo (Ctrl+Z)"
         >
-          <Undo2 size={16} />
+          <Undo2 size={15} />
         </button>
         <button
           type="button"
@@ -301,13 +380,13 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           disabled={future.length === 0}
           title="Ulangi / Redo (Ctrl+Y)"
         >
-          <Redo2 size={16} />
+          <Redo2 size={15} />
         </button>
       </div>
 
       <div className="toolbar-divider" />
 
-      {/* Edit & Annotation Tools */}
+      {/* Edit, Shapes, Sticky Note, Stamp, Redaction & Annotation Tools */}
       <div className="toolbar-group">
         <button
           type="button"
@@ -315,7 +394,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           onClick={() => handleSelectTool('select')}
           title="Pilih Anotasi & Isi Formulir PDF"
         >
-          <MousePointer size={15} />
+          <MousePointer size={14} />
           <span className="tb-label">Pilih / Form</span>
         </button>
 
@@ -325,7 +404,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           onClick={() => handleSelectTool('pan')}
           title="Geser Halaman (Pan)"
         >
-          <Hand size={15} />
+          <Hand size={14} />
         </button>
 
         <button
@@ -334,7 +413,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           onClick={() => handleSelectTool('text')}
           title="Tambah Teks Baru"
         >
-          <Type size={15} />
+          <Type size={14} />
           <span className="tb-label">Teks</span>
         </button>
 
@@ -344,7 +423,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           onClick={() => handleSelectTool('whiteout')}
           title="Whiteout (Tutup Teks / Area Lama)"
         >
-          <Eraser size={15} />
+          <Eraser size={14} />
           <span className="tb-label">Whiteout</span>
         </button>
 
@@ -354,7 +433,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           onClick={() => handleSelectTool('highlight')}
           title="Stabilo / Highlight"
         >
-          <Highlighter size={15} />
+          <Highlighter size={14} />
           <span className="tb-label">Highlight</span>
         </button>
 
@@ -364,8 +443,63 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           onClick={() => handleSelectTool('draw')}
           title="Coretan Bebas (Freehand)"
         >
-          <PenTool size={15} />
-          <span className="tb-label">Coret</span>
+          <PenTool size={14} />
+        </button>
+
+        <button
+          type="button"
+          className={`tb-btn ${activeTool === 'rect' ? 'active' : ''}`}
+          onClick={() => handleSelectTool('rect')}
+          title="Gambar Bentuk Kotak"
+        >
+          <Square size={14} />
+        </button>
+
+        <button
+          type="button"
+          className={`tb-btn ${activeTool === 'ellipse' ? 'active' : ''}`}
+          onClick={() => handleSelectTool('ellipse')}
+          title="Gambar Bentuk Lingkaran"
+        >
+          <Circle size={14} />
+        </button>
+
+        <button
+          type="button"
+          className={`tb-btn ${activeTool === 'arrow' ? 'active' : ''}`}
+          onClick={() => handleSelectTool('arrow')}
+          title="Gambar Panah Penunjuk"
+        >
+          <ArrowUpRight size={15} />
+        </button>
+
+        <button
+          type="button"
+          className={`tb-btn ${activeTool === 'note' ? 'active' : ''}`}
+          onClick={() => handleSelectTool('note')}
+          title="Tempel Catatan Komentar (Sticky Note)"
+        >
+          <MessageSquare size={14} />
+        </button>
+
+        <button
+          type="button"
+          className={`tb-btn ${activeTool === 'stamp' ? 'active' : ''}`}
+          onClick={() => handleSelectTool('stamp')}
+          title="Pustaka Stempel Bisnis Instan (LUNAS, DISETUJUI, RAHASIA, dll.)"
+        >
+          <Stamp size={14} />
+          <span className="tb-label">Stempel</span>
+        </button>
+
+        <button
+          type="button"
+          className={`tb-btn ${activeTool === 'redact' ? 'active' : ''}`}
+          onClick={() => handleSelectTool('redact')}
+          title="Sensor Permanen (True Redaction — Menghancurkan teks sensitif saat disimpan)"
+        >
+          <ShieldAlert size={14} />
+          <span className="tb-label">Sensor</span>
         </button>
 
         <button
@@ -374,7 +508,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           onClick={() => handleSelectTool('image')}
           title="Sisipkan Gambar (PNG/JPG)"
         >
-          <ImagePlus size={15} />
+          <ImagePlus size={14} />
           <span className="tb-label">Gambar</span>
         </button>
 
@@ -384,14 +518,14 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           onClick={() => handleSelectTool('signature')}
           title="Buat atau Tempel Tanda Tangan"
         >
-          <PenLine size={15} />
-          <span className="tb-label">Tanda Tangan</span>
+          <PenLine size={14} />
+          <span className="tb-label">TTD</span>
         </button>
       </div>
 
       <div className="toolbar-divider" />
 
-      {/* Page Operations: Rotate, Delete, Grid */}
+      {/* Page Operations: Rotate, Crop, Delete, Grid */}
       <div className="toolbar-group">
         <button
           type="button"
@@ -400,7 +534,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           disabled={targetPageIds.length === 0}
           title="Putar Halaman Kiri (-90°)"
         >
-          <RotateCcw size={15} />
+          <RotateCcw size={14} />
         </button>
         <button
           type="button"
@@ -409,7 +543,16 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           disabled={targetPageIds.length === 0}
           title="Putar Halaman Kanan (+90°)"
         >
-          <RotateCw size={15} />
+          <RotateCw size={14} />
+        </button>
+        <button
+          type="button"
+          className="tb-btn"
+          onClick={() => setCropModalOpen(true)}
+          disabled={pages.length === 0}
+          title="Potong Margin Halaman (Visual Crop)"
+        >
+          <Crop size={14} />
         </button>
         <button
           type="button"
@@ -418,7 +561,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           disabled={targetPageIds.length === 0 || pages.length <= 1}
           title="Hapus Halaman Terpilih"
         >
-          <Trash2 size={15} />
+          <Trash2 size={14} />
         </button>
         <button
           type="button"
@@ -427,7 +570,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           disabled={pages.length === 0}
           title="Kelola Halaman dalam Tampilan Grid Penuh (Ctrl+G)"
         >
-          <LayoutGrid size={15} />
+          <LayoutGrid size={14} />
           <span className="tb-label">Grid</span>
         </button>
       </div>
@@ -476,11 +619,11 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
 
       <div className="toolbar-group">
         <button type="button" className="tb-btn" onClick={zoomOut} title="Perkecil (Ctrl+-)">
-          <ZoomOut size={15} />
+          <ZoomOut size={14} />
         </button>
         <span className="zoom-badge">{Math.round(zoom * 100)}%</span>
         <button type="button" className="tb-btn" onClick={zoomIn} title="Perbesar (Ctrl++)">
-          <ZoomIn size={15} />
+          <ZoomIn size={14} />
         </button>
         <button
           type="button"
@@ -488,7 +631,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           onClick={() => setFitMode('fit-width')}
           title="Pas Lebar Layar"
         >
-          <Maximize2 size={14} />
+          <Maximize2 size={13} />
         </button>
         <button
           type="button"
@@ -496,7 +639,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           onClick={() => setFitMode('fit-page')}
           title="Pas Satu Halaman"
         >
-          <Minimize2 size={14} />
+          <Minimize2 size={13} />
         </button>
       </div>
 
@@ -508,9 +651,9 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           type="button"
           className={`tb-btn ${searchOpen ? 'active' : ''}`}
           onClick={() => setSearchOpen(!searchOpen)}
-          title="Cari Teks di Dokumen (Ctrl+F)"
+          title="Cari Teks & OCR Gambar di Dokumen (Ctrl+F)"
         >
-          <Search size={15} />
+          <Search size={14} />
         </button>
 
         <button
@@ -519,7 +662,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           onClick={toggleNightPageFilter}
           title="Mode Baca Malam (Balik Warna Kertas PDF)"
         >
-          <MoonStar size={15} />
+          <MoonStar size={14} />
         </button>
 
         <button
@@ -528,7 +671,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           onClick={toggleTheme}
           title="Ganti Tema Aplikasi Gelap / Terang"
         >
-          {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
+          {theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
         </button>
 
         <button
@@ -537,7 +680,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           onClick={toggleProperties}
           title="Tampilkan / Sembunyikan Panel Properti"
         >
-          <PanelRight size={16} />
+          <PanelRight size={15} />
         </button>
       </div>
     </header>

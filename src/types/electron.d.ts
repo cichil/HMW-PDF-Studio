@@ -29,8 +29,18 @@ export type MenuActionType =
   | 'merge'
   | 'save'
   | 'save-as'
+  | 'print'
   | 'protect-pdf'
   | 'export-word'
+  | 'export-excel'
+  | 'images-to-pdf'
+  | 'pdf-to-images'
+  | 'searchable-pdf'
+  | 'compress-pdf'
+  | 'watermark-pagenum'
+  | 'crop-pages'
+  | 'stamp-library'
+  | 'compare-pdfs'
   | 'split'
   | 'undo'
   | 'redo'
@@ -63,6 +73,7 @@ export interface ElectronAPI {
   openPdfDialog: (options?: { multi?: boolean; title?: string }) => Promise<OpenedFilePayload[]>;
   readPdfByPath: (filePath: string) => Promise<OpenedFilePayload | null>;
   openImageDialog: () => Promise<OpenedImagePayload | null>;
+  openMultiImagesDialog: () => Promise<OpenedImagePayload[]>;
   savePdfFile: (payload: {
     bytes: Uint8Array;
     defaultPath?: string;
@@ -71,10 +82,22 @@ export interface ElectronAPI {
   saveSplitFilesDialog: (payload: {
     files: Array<{ fileName: string; bytes: Uint8Array }>;
   }) => Promise<{ saved: boolean; folderPath?: string; count: number }>;
+  saveBinaryFilesToFolder: (payload: {
+    files: Array<{ fileName: string; bytes: Uint8Array }>;
+    title?: string;
+  }) => Promise<{ saved: boolean; folderPath?: string; count: number }>;
   saveDocxFile: (payload: {
     bytes: Uint8Array;
     defaultPath?: string;
   }) => Promise<{ saved: boolean; filePath?: string; fileName?: string }>;
+  saveXlsxFile: (payload: {
+    bytes: Uint8Array;
+    defaultPath?: string;
+  }) => Promise<{ saved: boolean; filePath?: string; fileName?: string }>;
+  printPdfBytes: (payload: {
+    bytes: Uint8Array;
+    documentName?: string;
+  }) => Promise<{ printed: boolean }>;
   recognizeOcr: (payload: {
     imageBytes: Uint8Array;
     lang: 'ind+eng' | 'ind' | 'eng';

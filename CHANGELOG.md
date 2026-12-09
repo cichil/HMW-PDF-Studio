@@ -2,6 +2,29 @@
 
 Seluruh perubahan penting pada proyek **HMW PDF Studio** (*by **HMW Studios***) didokumentasikan di file ini.
 
+## [2.0.0] - 2026-12-09
+
+### Ditambahkan (Rilis Besar — Full Pro PDF Suite)
+1. **Kompres & Optimasi Ukuran PDF (`CompressPdfModal.tsx` & `pdfCompressor.ts`)**:
+   - 4 tingkat kompresi lokal (*Seimbang Upload Portal/Email 132 DPI*, *Kualitas Tinggi 180 DPI*, *Ekstra Kecil 96 DPI*, serta *Lossless Object Streams*) dengan perbandingan ukuran sebelum/sesudah & persentase penghematan.
+2. **Watermark & Nomor Halaman Otomatis (`WatermarkPageNumModal.tsx` & `pdfWatermarkAndNumbers.ts`)**:
+   - Watermark teks maupun logo gambar transparan (diagonal, mendatar, atau berulang pola ubin) dengan pratinjau langsung di layar.
+   - Penomoran halaman otomatis (`Halaman 1 dari N`, `1 / N`, `- 1 -`), header/footer kustom, tanggal otomatis, dan opsi lewati sampul (*skip cover*).
+3. **Studio Konversi Ekstra (`ConvertSuiteModal.tsx` & `pdfConverters.ts`)**:
+   - **PDF ke Microsoft Excel (`.xlsx`)**: Ekstraksi tabel faktur/laporan & pasangan formulir (baik PDF digital maupun *scan* OCR 300 DPI) menjadi kolom angka Excel siap `SUM`.
+   - **Gambar (`JPG / PNG / WebP`) ke PDF**: Penggabungan banyak gambar sekaligus menjadi dokumen PDF A4 Potret, A4 Lanskap, atau ukuran asli gambar.
+   - **PDF ke Gambar HD (`PNG / JPG` 150 & 300 DPI)**: Ekspor halaman PDF langsung ke folder Windows atau arsip `.zip`.
+4. **Searchable OCR PDF (`searchablePdf.ts`)**:
+   - Menyuntikkan lapisan teks OCR 300 DPI tak terlihat ke dalam PDF hasil *scan* sehingga teks pada gambar dapat langsung diblok, disalin (`Ctrl+C`), dan dicari instan di pembaca PDF mana pun.
+5. **Potong Margin Halaman (*Visual Crop* — `CropPageModal.tsx`) & Cetak Langsung (`Ctrl+P`)**:
+   - Pemotongan margin halaman interaktif dengan pratinjau langsung, dukungan rotasi halaman, dan jendela pratinjau cetak Windows terintegrasi.
+6. **Pustaka Stempel Bisnis Instan (`StampModal.tsx`), Bentuk Vektor (`Kotak`, `Lingkaran`, `Panah`) & *Sticky Notes***:
+   - 8 stempel resmi siap pakai (**LUNAS**, **DISETUJUI**, **DITERIMA**, **RAHASIA**, **DRAFT**, **REVISI**, **URGENT**, **SALINAN RESMI**) lengkap dengan stempel tanggal otomatis, bentuk geometri vektor murni, dan komentar *Sticky Note*.
+7. **Sensor Permanen (*True Redaction*) & Pembersih Metadata (`Sanitize`)**:
+   - Alat **Sensor** yang membakar piksel & memusnahkan lapisan teks rahasia secara permanen saat disimpan, ditambah penghapus metadata tersembunyi (*Author*, *Creator*, *Producer*, *Timestamps*).
+8. **Bandingkan 2 Dokumen PDF (*Split-Screen Compare* — `ComparePdfModal.tsx` & `pdfCompare.ts`)**:
+   - Perbandingan 2 dokumen PDF berdampingan (`Ctrl+Shift+C`) dengan *scroll* tersinkronisasi, sorotan merah-koral pada piksel yang berubah, serta daftar baris teks yang ditambah/dihapus.
+
 ## [1.3.0] - 2026-12-09
 
 ### Diubah & Ditingkatkan

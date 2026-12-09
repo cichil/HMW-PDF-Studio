@@ -25,6 +25,12 @@ import { SearchBar } from '@/components/SearchBar';
 import { ExportWordOcrModal } from '@/components/ExportWordOcrModal';
 import { ProtectPdfModal } from '@/components/ProtectPdfModal';
 import { HistoryModal } from '@/components/HistoryModal';
+import { CompressPdfModal } from '@/components/CompressPdfModal';
+import { WatermarkPageNumModal } from '@/components/WatermarkPageNumModal';
+import { ConvertSuiteModal } from '@/components/ConvertSuiteModal';
+import { CropPageModal } from '@/components/CropPageModal';
+import { StampModal } from '@/components/StampModal';
+import { ComparePdfModal } from '@/components/ComparePdfModal';
 import {
   PasswordPromptModal,
   type PasswordPromptState,
@@ -43,14 +49,11 @@ function downloadBytesInBrowser(bytes: Uint8Array, fileName: string) {
 export const App: React.FC = () => {
   const tabs = useDocumentStore((s) => s.tabs);
   const pages = useDocumentStore((s) => s.pages);
-  const sources = useDocumentStore((s) => s.sources);
   const documentName = useDocumentStore((s) => s.documentName);
-  const currentFilePath = useDocumentStore((s) => s.currentFilePath);
   const isDirty = useDocumentStore((s) => s.isDirty);
   const theme = useDocumentStore((s) => s.theme);
   const sidebarOpen = useDocumentStore((s) => s.sidebarOpen);
   const propertiesOpen = useDocumentStore((s) => s.propertiesOpen);
-  const flattenFormsOnSave = useDocumentStore((s) => s.flattenFormsOnSave);
   const toastMessage = useDocumentStore((s) => s.toastMessage);
   const clearToast = useDocumentStore((s) => s.clearToast);
   const showToast = useDocumentStore((s) => s.showToast);
@@ -155,12 +158,10 @@ export const App: React.FC = () => {
     [setActivePage, scrollToPageId]
   );
 
-  // Sinkronisasi atribut tema HTML
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
   }, [theme]);
 
-  // Sinkronisasi judul jendela & status dirty lintas seluruh tab ke Electron
   useEffect(() => {
     const anyTabDirty = isDirty || tabs.some((t) => t.isDirty);
     const tabSuffix = tabs.length > 1 ? ` [${tabs.length} Tab]` : '';
@@ -171,14 +172,12 @@ export const App: React.FC = () => {
     void window.electronAPI?.setDocumentDirty(anyTabDirty, title);
   }, [isDirty, documentName, tabs]);
 
-  // Auto-dismiss toast
   useEffect(() => {
     if (!toastMessage) return;
     const t = setTimeout(() => clearToast(), 3600);
     return () => clearTimeout(t);
   }, [toastMessage, clearToast]);
 
-  // Buka PDF dari argumen startup CLI jika ada
   useEffect(() => {
     if (!window.electronAPI) return;
     window.electronAPI.getStartupPdf().then(async (payload) => {
@@ -300,7 +299,7 @@ export const App: React.FC = () => {
 
   const handleCreateBlankPdf = useCallback(async () => {
     const doc = await PDFDocument.create();
-    doc.addPage([595.28, 841.89]); // Ukuran A4 standar dalam points
+    doc.addPage([595.28, 841.89]);
     const bytes = await doc.save();
     const nextNum = useDocumentStore.getState().tabs.length + 1;
     const loaded = await loadPdfSourceFromBytes({
@@ -344,6 +343,10 @@ export const App: React.FC = () => {
           {
             flattenForms: state.flattenFormsOnSave,
             security: state.securityConfig,
+            watermark: state.watermarkConfig,
+            pageNumbers: state.pageNumberConfig,
+            sanitizeMetadata: state.sanitizeMetadataOnSave,
+            burnRedactions: true,
           }
         );
 
@@ -371,6 +374,41 @@ export const App: React.FC = () => {
     },
     [markSaved, showToast]
   );
+
+  const handlePrintPdf = useCallback(async () => {
+    const state = useDocumentStore.getState();
+    if (state.pages.length === 0) return;
+
+    try {
+      const printBytes = await exportVirtualDocumentToPdfBytes(
+        state.pages,
+        state.sources,
+        {
+          flattenForms: true,
+          security: undefined,
+          watermark: state.watermarkConfig,
+          pageNumbers: state.pageNumberConfig,
+          burnRedactions: true,
+        }
+      );
+
+      if (window.electronAPI) {
+        const res = await window.electronAPI.printPdfBytes({
+          bytes: printBytes,
+          documentName: state.documentName,
+        });
+        if (!res.printed) {
+          showToast('Gagal membuka jendela pratinjau cetak.', 'error');
+        }
+      } else {
+        const blob = new Blob([printBytes.slice()], { type: 'application/pdf' });
+        const url = URL.createObjectURL(blob);
+        window.open(url, '_blank');
+      }
+    } catch {
+      showToast('Gagal menyiapkan dokumen untuk dicetak.', 'error');
+    }
+  }, [showToast]);
 
   // Listener Menu Native Electron
   useEffect(() => {
@@ -414,11 +452,41 @@ export const App: React.FC = () => {
         case 'save-as':
           void handleSavePdf(true);
           break;
+        case 'print':
+          void handlePrintPdf();
+          break;
         case 'protect-pdf':
           if (s.pages.length > 0) s.setProtectModalOpen(true);
           break;
         case 'export-word':
           if (s.pages.length > 0) s.setWordOcrModalOpen(true);
+          break;
+        case 'export-excel':
+          if (s.pages.length > 0) s.openConvertSuiteModal('excel');
+          break;
+        case 'images-to-pdf':
+          s.openConvertSuiteModal('img2pdf');
+          break;
+        case 'pdf-to-images':
+          if (s.pages.length > 0) s.openConvertSuiteModal('pdf2img');
+          break;
+        case 'searchable-pdf':
+          if (s.pages.length > 0) s.openConvertSuiteModal('searchable');
+          break;
+        case 'compress-pdf':
+          if (s.pages.length > 0) s.setCompressModalOpen(true);
+          break;
+        case 'watermark-pagenum':
+          if (s.pages.length > 0) s.setWatermarkModalOpen(true);
+          break;
+        case 'crop-pages':
+          if (s.pages.length > 0) s.setCropModalOpen(true);
+          break;
+        case 'stamp-library':
+          if (s.pages.length > 0) s.setStampModalOpen(true);
+          break;
+        case 'compare-pdfs':
+          s.setCompareModalOpen(true);
           break;
         case 'split':
           if (s.pages.length > 0) s.setSplitModalOpen(true);
@@ -462,9 +530,16 @@ export const App: React.FC = () => {
       }
     });
     return unsubscribe;
-  }, [handleOpenPdf, handleCreateBlankPdf, handleRequestCloseTab, handleMergePdf, handleSavePdf]);
+  }, [
+    handleOpenPdf,
+    handleCreateBlankPdf,
+    handleRequestCloseTab,
+    handleMergePdf,
+    handleSavePdf,
+    handlePrintPdf,
+  ]);
 
-  // Keyboard Shortcuts (Delete anotasi, Escape, serta fallback browser non-Electron)
+  // Keyboard Shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName?.toLowerCase();
@@ -493,7 +568,6 @@ export const App: React.FC = () => {
         }
       }
 
-      // Di luar Electron (mode web browser), jalankan shortcut Ctrl secara langsung
       if (!window.electronAPI && (e.ctrlKey || e.metaKey)) {
         const k = e.key.toLowerCase();
         if (k === 'o') {
@@ -505,6 +579,9 @@ export const App: React.FC = () => {
         } else if (k === 's') {
           e.preventDefault();
           void handleSavePdf(e.shiftKey);
+        } else if (k === 'p' && !e.shiftKey) {
+          e.preventDefault();
+          void handlePrintPdf();
         } else if (k === 'z' && !isTyping) {
           e.preventDefault();
           s.undo();
@@ -523,7 +600,7 @@ export const App: React.FC = () => {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleOpenPdf, handleMergePdf, handleSavePdf]);
+  }, [handleOpenPdf, handleMergePdf, handleSavePdf, handlePrintPdf]);
 
   // Drag & Drop File PDF / Gambar langsung ke Window Aplikasi
   const handleDropFiles = async (e: React.DragEvent<HTMLDivElement>) => {
@@ -599,7 +676,6 @@ export const App: React.FC = () => {
       }}
       onDrop={handleDropFiles}
     >
-      {/* Hidden Browser Fallback Inputs */}
       <input
         ref={browserPdfInputRef}
         type="file"
@@ -692,6 +768,7 @@ export const App: React.FC = () => {
             onOpenPdf={handleOpenPdf}
             onMergePdf={handleMergePdf}
             onSavePdf={handleSavePdf}
+            onPrintPdf={handlePrintPdf}
             onInsertImage={handleInsertImage}
             onJumpToPageIndex={handleJumpToPageIndex}
           />
@@ -719,6 +796,12 @@ export const App: React.FC = () => {
       <ExportWordOcrModal />
       <ProtectPdfModal onSaveNow={handleSavePdf} />
       <HistoryModal onOpenRecentPath={handleOpenRecentPath} />
+      <CompressPdfModal />
+      <WatermarkPageNumModal />
+      <ConvertSuiteModal />
+      <CropPageModal />
+      <StampModal />
+      <ComparePdfModal />
       <PasswordPromptModal promptState={passwordPrompt} />
 
       {isDraggingFile && (

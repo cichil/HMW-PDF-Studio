@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Trash2 } from 'lucide-react';
+import { MessageSquare, ShieldAlert, Trash2, X } from 'lucide-react';
 import type { PageAnnotation, VirtualPage } from '@/types/pdf';
 import { useDocumentStore } from '@/store/useDocumentStore';
 
@@ -61,6 +61,7 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
     origW: number;
     origH: number;
     origPoints?: Array<{ x: number; y: number }>;
+    origArrow?: { startX: number; startY: number; endX: number; endY: number };
   } | null>(null);
 
   const getNormalizedPoint = (clientX: number, clientY: number) => {
@@ -74,19 +75,34 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
     };
   };
 
+  const isDragBoxTool =
+    activeTool === 'whiteout' ||
+    activeTool === 'highlight' ||
+    activeTool === 'rect' ||
+    activeTool === 'ellipse' ||
+    activeTool === 'arrow' ||
+    activeTool === 'redact';
+
   const handleLayerPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
     setActivePage(page.id, 'single');
 
-    // Jika pengguna sedang menempel gambar atau tanda tangan
-    if (pendingStampImage && (activeTool === 'image' || activeTool === 'signature')) {
+    // Menempel gambar, tanda tangan, atau stempel bisnis
+    if (
+      pendingStampImage &&
+      (activeTool === 'image' || activeTool === 'signature' || activeTool === 'stamp')
+    ) {
       e.stopPropagation();
       const pt = getNormalizedPoint(e.clientX, e.clientY);
-      const defaultW = pendingStampImage.isSignature ? 0.24 : 0.28;
+      const defaultW = pendingStampImage.isStamp
+        ? 0.25
+        : pendingStampImage.isSignature
+          ? 0.24
+          : 0.28;
       const pageAspect = Math.max(0.2, visualWidthPx / Math.max(1, visualHeightPx));
       const defaultH = Math.min(
         0.5,
-        Math.max(0.05, (defaultW * pageAspect) / Math.max(0.2, pendingStampImage.aspectRatio))
+        Math.max(0.045, (defaultW * pageAspect) / Math.max(0.2, pendingStampImage.aspectRatio))
       );
       const x = clamp01(Math.min(1 - defaultW, Math.max(0, pt.x - defaultW / 2)));
       const y = clamp01(Math.min(1 - defaultH, Math.max(0, pt.y - defaultH / 2)));
@@ -102,7 +118,8 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
         dataUrl: pendingStampImage.dataUrl,
         mimeType: pendingStampImage.mimeType,
         isSignature: pendingStampImage.isSignature,
-        opacity: 1,
+        isStamp: pendingStampImage.isStamp,
+        opacity: pendingStampImage.isStamp ? 0.92 : 1,
       });
       setPendingStampImage(null);
       setActiveTool('select');
@@ -147,7 +164,33 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
       return;
     }
 
-    if (activeTool === 'whiteout' || activeTool === 'highlight') {
+    if (activeTool === 'note') {
+      e.stopPropagation();
+      const pt = getNormalizedPoint(e.clientX, e.clientY);
+      const w = 0.042;
+      const h = 0.034;
+      const x = Math.min(1 - w, Math.max(0, pt.x - w * 0.5));
+      const y = Math.min(1 - h, Math.max(0, pt.y - h * 0.5));
+      const newId = `ann_${crypto.randomUUID()}`;
+      addAnnotation(page.id, {
+        id: newId,
+        type: 'note',
+        x,
+        y,
+        width: w,
+        height: h,
+        orientation: 0,
+        text: '',
+        color: toolStyles.noteColor || '#ffd8c2',
+        createdAt: Date.now(),
+        isOpen: true,
+      });
+      setActiveTool('select');
+      setSelectedAnnotation(newId);
+      return;
+    }
+
+    if (isDragBoxTool) {
       e.stopPropagation();
       e.currentTarget.setPointerCapture(e.pointerId);
       const pt = getNormalizedPoint(e.clientX, e.clientY);
@@ -187,6 +230,17 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
               })),
             };
           }
+          if (prev.type === 'arrow' && ds.origArrow) {
+            return {
+              ...prev,
+              x: nextX,
+              y: nextY,
+              startX: clamp01(ds.origArrow.startX + actualDx),
+              startY: clamp01(ds.origArrow.startY + actualDy),
+              endX: clamp01(ds.origArrow.endX + actualDx),
+              endY: clamp01(ds.origArrow.endY + actualDy),
+            };
+          }
           return { ...prev, x: nextX, y: nextY };
         });
       } else {
@@ -224,27 +278,77 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
       return;
     }
 
-    if (draftBox && (activeTool === 'whiteout' || activeTool === 'highlight')) {
+    if (draftBox && isDragBoxTool) {
       const x = Math.min(draftBox.startX, draftBox.currX);
       const y = Math.min(draftBox.startY, draftBox.currY);
       const width = Math.max(0.015, Math.abs(draftBox.currX - draftBox.startX));
       const height = Math.max(0.012, Math.abs(draftBox.currY - draftBox.startY));
+      const { startX, startY, currX, currY } = draftBox;
       setDraftBox(null);
 
-      addAnnotation(page.id, {
-        id: `ann_${crypto.randomUUID()}`,
-        type: activeTool,
-        x,
-        y,
-        width,
-        height,
-        orientation: 0,
-        color:
-          activeTool === 'whiteout'
-            ? toolStyles.whiteoutColor
-            : toolStyles.highlightColor,
-        opacity: activeTool === 'whiteout' ? 1 : toolStyles.highlightOpacity,
-      });
+      if (activeTool === 'whiteout' || activeTool === 'highlight') {
+        addAnnotation(page.id, {
+          id: `ann_${crypto.randomUUID()}`,
+          type: activeTool,
+          x,
+          y,
+          width,
+          height,
+          orientation: 0,
+          color:
+            activeTool === 'whiteout'
+              ? toolStyles.whiteoutColor
+              : toolStyles.highlightColor,
+          opacity: activeTool === 'whiteout' ? 1 : toolStyles.highlightOpacity,
+        });
+      } else if (activeTool === 'rect' || activeTool === 'ellipse') {
+        addAnnotation(page.id, {
+          id: `ann_${crypto.randomUUID()}`,
+          type: activeTool,
+          x,
+          y,
+          width,
+          height,
+          orientation: 0,
+          color: toolStyles.shapeColor,
+          fillColor: toolStyles.shapeFillColor,
+          strokeWidthPt: toolStyles.shapeStrokeWidthPt,
+          opacity: 1,
+        });
+      } else if (activeTool === 'arrow') {
+        const endX = Math.hypot(currX - startX, currY - startY) < 0.015 ? Math.min(1, startX + 0.08) : currX;
+        const endY = Math.hypot(currX - startX, currY - startY) < 0.015 ? startY : currY;
+        const bx = Math.min(startX, endX);
+        const by = Math.min(startY, endY);
+        addAnnotation(page.id, {
+          id: `ann_${crypto.randomUUID()}`,
+          type: 'arrow',
+          x: bx,
+          y: by,
+          width: Math.max(0.02, Math.abs(endX - startX)),
+          height: Math.max(0.02, Math.abs(endY - startY)),
+          orientation: 0,
+          startX,
+          startY,
+          endX,
+          endY,
+          color: toolStyles.shapeColor,
+          strokeWidthPt: toolStyles.shapeStrokeWidthPt,
+          opacity: 1,
+        });
+      } else if (activeTool === 'redact') {
+        addAnnotation(page.id, {
+          id: `ann_${crypto.randomUUID()}`,
+          type: 'redact',
+          x,
+          y,
+          width,
+          height,
+          orientation: 0,
+          fillColor: toolStyles.redactColor || '#000000',
+          overlayLabel: '',
+        });
+      }
       return;
     }
 
@@ -297,19 +401,81 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
       origW: annot.width,
       origH: annot.height,
       origPoints: annot.type === 'draw' ? annot.points.map((p) => ({ ...p })) : undefined,
+      origArrow:
+        annot.type === 'arrow'
+          ? {
+              startX: annot.startX ?? annot.x,
+              startY: annot.startY ?? annot.y,
+              endX: annot.endX ?? annot.x + annot.width,
+              endY: annot.endY ?? annot.y + annot.height,
+            }
+          : undefined,
     };
   };
 
-  // Saat mode 'select', layer utama pass-through agar form field PDF tetap bisa diklik,
-  // sementara setiap .annotation-item tetap memiliki pointer-events: auto.
   const isPassThrough = activeTool === 'select' || activeTool === 'pan';
 
   const cursorStyle =
-    pendingStampImage || activeTool === 'whiteout' || activeTool === 'highlight' || activeTool === 'draw'
+    pendingStampImage || isDragBoxTool || activeTool === 'draw' || activeTool === 'note'
       ? 'crosshair'
       : activeTool === 'text'
         ? 'text'
         : 'default';
+
+  const renderSvgArrow = (
+    key: string,
+    sxNorm: number,
+    syNorm: number,
+    exNorm: number,
+    eyNorm: number,
+    color: string,
+    strokePt: number
+  ) => {
+    const sx = sxNorm * visualWidthPx;
+    const sy = syNorm * visualHeightPx;
+    const ex = exNorm * visualWidthPx;
+    const ey = eyNorm * visualHeightPx;
+    const sw = Math.max(1.5, strokePt * scale);
+    const angle = Math.atan2(ey - sy, ex - sx);
+    const headLen = Math.max(10, sw * 4.2);
+    const spread = 0.48;
+    const w1x = ex - headLen * Math.cos(angle - spread);
+    const w1y = ey - headLen * Math.sin(angle - spread);
+    const w2x = ex - headLen * Math.cos(angle + spread);
+    const w2y = ey - headLen * Math.sin(angle + spread);
+
+    return (
+      <g key={key}>
+        <line
+          x1={sx}
+          y1={sy}
+          x2={ex}
+          y2={ey}
+          stroke={color}
+          strokeWidth={sw}
+          strokeLinecap="round"
+        />
+        <line
+          x1={ex}
+          y1={ey}
+          x2={w1x}
+          y2={w1y}
+          stroke={color}
+          strokeWidth={sw}
+          strokeLinecap="round"
+        />
+        <line
+          x1={ex}
+          y1={ey}
+          x2={w2x}
+          y2={w2y}
+          stroke={color}
+          strokeWidth={sw}
+          strokeLinecap="round"
+        />
+      </g>
+    );
+  };
 
   return (
     <div
@@ -324,7 +490,7 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
       onPointerMove={handleLayerPointerMove}
       onPointerUp={handleLayerPointerUp}
     >
-      {/* SVG Vector Layer untuk Coretan Bebas */}
+      {/* SVG Vector Layer untuk Coretan Bebas & Panah */}
       <svg
         width="100%"
         height="100%"
@@ -357,6 +523,21 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
             );
           })}
 
+        {page.annotations
+          .filter((a) => a.type === 'arrow')
+          .map((annot) => {
+            if (annot.type !== 'arrow') return null;
+            return renderSvgArrow(
+              annot.id,
+              annot.startX ?? annot.x,
+              annot.startY ?? annot.y + annot.height,
+              annot.endX ?? annot.x + annot.width,
+              annot.endY ?? annot.y,
+              annot.color,
+              annot.strokeWidthPt
+            );
+          })}
+
         {draftPath && draftPath.length >= 2 && (
           <path
             d={draftPath
@@ -374,10 +555,22 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
             strokeLinejoin="round"
           />
         )}
+
+        {draftBox &&
+          activeTool === 'arrow' &&
+          renderSvgArrow(
+            'draft_arrow',
+            draftBox.startX,
+            draftBox.startY,
+            draftBox.currX,
+            draftBox.currY,
+            toolStyles.shapeColor,
+            toolStyles.shapeStrokeWidthPt
+          )}
       </svg>
 
-      {/* Draft Box Preview (Whiteout / Highlight) */}
-      {draftBox && (
+      {/* Draft Box Preview */}
+      {draftBox && activeTool !== 'arrow' && (
         <div
           style={{
             position: 'absolute',
@@ -385,12 +578,22 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
             top: `${Math.min(draftBox.startY, draftBox.currY) * 100}%`,
             width: `${Math.abs(draftBox.currX - draftBox.startX) * 100}%`,
             height: `${Math.abs(draftBox.currY - draftBox.startY) * 100}%`,
+            borderRadius: activeTool === 'ellipse' ? '50%' : 2,
             background:
               activeTool === 'whiteout'
                 ? toolStyles.whiteoutColor
-                : toolStyles.highlightColor,
-            opacity: activeTool === 'whiteout' ? 0.92 : toolStyles.highlightOpacity,
-            border: '1px dashed #2563eb',
+                : activeTool === 'highlight'
+                  ? toolStyles.highlightColor
+                  : activeTool === 'redact'
+                    ? 'rgba(220, 38, 38, 0.28)'
+                    : 'transparent',
+            opacity: activeTool === 'whiteout' ? 0.92 : activeTool === 'highlight' ? toolStyles.highlightOpacity : 1,
+            border:
+              activeTool === 'rect' || activeTool === 'ellipse'
+                ? `${Math.max(1.5, toolStyles.shapeStrokeWidthPt * scale)}px solid ${toolStyles.shapeColor}`
+                : activeTool === 'redact'
+                  ? '2px solid #dc2626'
+                  : '1px dashed #15161b',
             pointerEvents: 'none',
           }}
         />
@@ -406,6 +609,8 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
           width: `${annot.width * 100}%`,
           height: `${annot.height * 100}%`,
           cursor: activeTool === 'select' ? 'move' : 'default',
+          overflow: annot.type === 'note' ? 'visible' : undefined,
+          zIndex: annot.type === 'note' && annot.isOpen ? 20 : undefined,
         };
 
         return (
@@ -416,13 +621,7 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
             onPointerDown={(e) => startAnnotDrag(e, annot, 'move')}
           >
             {annot.type === 'whiteout' && (
-              <div
-                style={{
-                  width: '100%',
-                  height: '100%',
-                  background: annot.color,
-                }}
-              />
+              <div style={{ width: '100%', height: '100%', background: annot.color }} />
             )}
 
             {annot.type === 'highlight' && (
@@ -437,10 +636,172 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
               />
             )}
 
+            {annot.type === 'rect' && (
+              <div
+                style={{
+                  width: '100%',
+                  height: '100%',
+                  border: `${Math.max(1, annot.strokeWidthPt * scale)}px solid ${annot.color}`,
+                  background:
+                    annot.fillColor && annot.fillColor !== 'transparent'
+                      ? `${annot.fillColor}40`
+                      : 'transparent',
+                  opacity: annot.opacity,
+                }}
+              />
+            )}
+
+            {annot.type === 'ellipse' && (
+              <div
+                style={{
+                  width: '100%',
+                  height: '100%',
+                  borderRadius: '50%',
+                  border: `${Math.max(1, annot.strokeWidthPt * scale)}px solid ${annot.color}`,
+                  background:
+                    annot.fillColor && annot.fillColor !== 'transparent'
+                      ? `${annot.fillColor}40`
+                      : 'transparent',
+                  opacity: annot.opacity,
+                }}
+              />
+            )}
+
+            {annot.type === 'redact' && (
+              <div
+                title="Area Sensor Permanen (True Redaction) — Teks di bawah kotak ini akan dihancurkan permanen saat disimpan"
+                style={{
+                  width: '100%',
+                  height: '100%',
+                  background:
+                    'repeating-linear-gradient(-45deg, rgba(21,22,27,0.88), rgba(21,22,27,0.88) 7px, rgba(220,38,38,0.86) 7px, rgba(220,38,38,0.86) 14px)',
+                  border: '2px solid #dc2626',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 4,
+                  color: '#ffffff',
+                  fontSize: 10,
+                  fontWeight: 800,
+                  letterSpacing: '0.05em',
+                  overflow: 'hidden',
+                }}
+              >
+                <ShieldAlert size={12} />
+                <span>SENSOR</span>
+              </div>
+            )}
+
+            {annot.type === 'note' && (
+              <div style={{ position: 'relative', width: '100%', height: '100%' }}>
+                <button
+                  type="button"
+                  title="Klik untuk buka / tutup Sticky Note"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setSelectedAnnotation(annot.id);
+                    updateAnnotation(page.id, annot.id, (prev) =>
+                      prev.type === 'note' ? { ...prev, isOpen: !prev.isOpen } : prev
+                    );
+                  }}
+                  style={{
+                    width: 28,
+                    height: 28,
+                    borderRadius: 9999,
+                    border: '1.5px solid #15161b',
+                    background: annot.color || '#ffd8c2',
+                    color: '#15161b',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    boxShadow: '0 6px 16px rgba(21,22,27,0.25)',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <MessageSquare size={14} />
+                </button>
+
+                {annot.isOpen && (
+                  <div
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => e.stopPropagation()}
+                    style={{
+                      position: 'absolute',
+                      top: 34,
+                      left: annot.x > 0.68 ? 'auto' : 0,
+                      right: annot.x > 0.68 ? 0 : 'auto',
+                      width: 224,
+                      padding: 10,
+                      borderRadius: 18,
+                      background: annot.color || '#ffd8c2',
+                      border: '1px solid rgba(21,22,27,0.22)',
+                      boxShadow: '0 18px 40px -12px rgba(21,22,27,0.38)',
+                      color: '#15161b',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 6,
+                      zIndex: 35,
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        fontSize: 11,
+                        fontWeight: 800,
+                      }}
+                    >
+                      <span>Catatan Komentar</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateAnnotation(page.id, annot.id, (prev) =>
+                            prev.type === 'note' ? { ...prev, isOpen: false } : prev
+                          )
+                        }
+                        style={{
+                          background: 'transparent',
+                          border: 'none',
+                          cursor: 'pointer',
+                          color: '#15161b',
+                          display: 'inline-flex',
+                        }}
+                      >
+                        <X size={13} />
+                      </button>
+                    </div>
+                    <textarea
+                      value={annot.text}
+                      placeholder="Tulis catatan di sini..."
+                      onChange={(e) =>
+                        updateAnnotation(page.id, annot.id, (prev) =>
+                          prev.type === 'note' ? { ...prev, text: e.target.value } : prev
+                        )
+                      }
+                      style={{
+                        width: '100%',
+                        minHeight: 68,
+                        border: '1px solid rgba(21,22,27,0.14)',
+                        borderRadius: 11,
+                        background: 'rgba(255,255,255,0.62)',
+                        color: '#15161b',
+                        padding: '6px 8px',
+                        fontSize: 12,
+                        resize: 'vertical',
+                        outline: 'none',
+                        userSelect: 'text',
+                      }}
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+
             {annot.type === 'image' && (
               <img
                 src={annot.dataUrl}
-                alt={annot.isSignature ? 'Tanda tangan' : 'Gambar'}
+                alt={annot.isSignature ? 'Tanda tangan' : annot.isStamp ? 'Stempel' : 'Gambar'}
                 draggable={false}
                 style={{
                   width: '100%',
@@ -504,7 +865,7 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
                   <Trash2 size={12} />
                 </button>
 
-                {annot.type !== 'draw' && (
+                {annot.type !== 'draw' && annot.type !== 'arrow' && annot.type !== 'note' && (
                   <div
                     className="annot-resize-handle"
                     title="Tarik untuk mengubah ukuran"

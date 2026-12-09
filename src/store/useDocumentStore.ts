@@ -1,8 +1,11 @@
 import { create } from 'zustand';
 import type {
+  DocumentPageNumberConfig,
+  DocumentWatermarkConfig,
   LoadedSourcePdf,
   MergePosition,
   PageAnnotation,
+  PageCropInsets,
   PdfSecurityConfig,
   RotationAngle,
   SearchMatch,
@@ -10,13 +13,25 @@ import type {
   ToolStyleSettings,
   VirtualPage,
 } from '@/types/pdf';
-import { normalizeRotation, rotateAnnotationWithPage } from '@/lib/coordinates';
+import {
+  normalizeRotation,
+  rotateAnnotationWithPage,
+  rotateCropInsets,
+} from '@/lib/coordinates';
 import { releasePdfSourceCache } from '@/lib/pdfLoader';
+import {
+  createDefaultPageNumberConfig,
+  createDefaultWatermarkConfig,
+} from '@/lib/pdfWatermarkAndNumbers';
+
+export type ConvertSuiteTab = 'excel' | 'img2pdf' | 'pdf2img' | 'searchable';
 
 export interface HistorySnapshot {
   pages: VirtualPage[];
   activePageId: string | null;
   selectedPageIds: string[];
+  watermarkConfig: DocumentWatermarkConfig;
+  pageNumberConfig: DocumentPageNumberConfig;
   actionLabel: string;
   timestamp: number;
 }
@@ -38,6 +53,9 @@ export interface DocumentTabSession {
   zoom: number;
   fitMode: 'custom' | 'fit-width' | 'fit-page';
   securityConfig: PdfSecurityConfig;
+  watermarkConfig: DocumentWatermarkConfig;
+  pageNumberConfig: DocumentPageNumberConfig;
+  sanitizeMetadataOnSave: boolean;
 }
 
 export function createDefaultSecurityConfig(openPassword?: string): PdfSecurityConfig {
@@ -61,6 +79,7 @@ const THEME_STORAGE_KEY = 'hmw_pdf_studio_theme_v2';
 function clonePages(pages: VirtualPage[]): VirtualPage[] {
   return pages.map((p) => ({
     ...p,
+    cropInsets: p.cropInsets ? { ...p.cropInsets } : undefined,
     annotations: p.annotations.map((a) =>
       a.type === 'draw' ? { ...a, points: a.points.map((pt) => ({ ...pt })) } : { ...a }
     ),
@@ -90,11 +109,9 @@ function loadInitialTheme(): 'dark' | 'light' {
 }
 
 export interface DocumentStoreState {
-  // Multi-tab state
   tabs: DocumentTabSession[];
   activeTabId: string | null;
 
-  // Active tab mirrored fields (kompatibel penuh dengan seluruh komponen editor)
   sources: Map<string, LoadedSourcePdf>;
   pages: VirtualPage[];
   documentName: string;
@@ -110,6 +127,9 @@ export interface DocumentStoreState {
   selectedPageIds: string[];
   selectedAnnotationId: string | null;
   securityConfig: PdfSecurityConfig;
+  watermarkConfig: DocumentWatermarkConfig;
+  pageNumberConfig: DocumentPageNumberConfig;
+  sanitizeMetadataOnSave: boolean;
 
   activeTool: ToolMode;
   toolStyles: ToolStyleSettings;
@@ -118,6 +138,7 @@ export interface DocumentStoreState {
     mimeType: 'image/png' | 'image/jpeg';
     aspectRatio: number;
     isSignature?: boolean;
+    isStamp?: boolean;
   } | null;
 
   zoom: number;
@@ -139,11 +160,17 @@ export interface DocumentStoreState {
   wordOcrModalOpen: boolean;
   protectModalOpen: boolean;
   historyModalOpen: boolean;
+  compressModalOpen: boolean;
+  watermarkModalOpen: boolean;
+  convertSuiteModalOpen: boolean;
+  convertSuiteTab: ConvertSuiteTab;
+  cropModalOpen: boolean;
+  stampModalOpen: boolean;
+  compareModalOpen: boolean;
   savedSignatures: string[];
 
   toastMessage: { text: string; kind: 'info' | 'success' | 'error' } | null;
 
-  // Actions
   showToast: (text: string, kind?: 'info' | 'success' | 'error') => void;
   clearToast: () => void;
 
@@ -170,6 +197,11 @@ export interface DocumentStoreState {
   deletePages: (pageIds: string[]) => boolean;
   reorderPages: (activeId: string, overId: string) => void;
   duplicatePage: (pageId: string) => void;
+
+  setCropInsetsForPages: (pageIds: string[], insets: PageCropInsets | undefined) => void;
+  setWatermarkConfig: (config: DocumentWatermarkConfig) => void;
+  setPageNumberConfig: (config: DocumentPageNumberConfig) => void;
+  setSanitizeMetadataOnSave: (sanitize: boolean) => void;
 
   addAnnotation: (pageId: string, annotation: PageAnnotation) => void;
   updateAnnotation: (
@@ -214,6 +246,13 @@ export interface DocumentStoreState {
   setWordOcrModalOpen: (open: boolean) => void;
   setProtectModalOpen: (open: boolean) => void;
   setHistoryModalOpen: (open: boolean) => void;
+  setCompressModalOpen: (open: boolean) => void;
+  setWatermarkModalOpen: (open: boolean) => void;
+  setConvertSuiteModalOpen: (open: boolean) => void;
+  openConvertSuiteModal: (tab: ConvertSuiteTab) => void;
+  setCropModalOpen: (open: boolean) => void;
+  setStampModalOpen: (open: boolean) => void;
+  setCompareModalOpen: (open: boolean) => void;
   setSecurityConfig: (config: PdfSecurityConfig) => void;
   addSavedSignature: (dataUrl: string) => void;
   removeSavedSignature: (dataUrl: string) => void;
@@ -245,6 +284,9 @@ function extractCurrentTabSnapshot(state: DocumentStoreState): Partial<DocumentT
     zoom: state.zoom,
     fitMode: state.fitMode,
     securityConfig: state.securityConfig,
+    watermarkConfig: state.watermarkConfig,
+    pageNumberConfig: state.pageNumberConfig,
+    sanitizeMetadataOnSave: state.sanitizeMetadataOnSave,
   };
 }
 
@@ -266,6 +308,9 @@ function tabToTopLevelFields(tab: DocumentTabSession) {
     zoom: tab.zoom,
     fitMode: tab.fitMode,
     securityConfig: tab.securityConfig,
+    watermarkConfig: tab.watermarkConfig,
+    pageNumberConfig: tab.pageNumberConfig,
+    sanitizeMetadataOnSave: tab.sanitizeMetadataOnSave,
   };
 }
 
@@ -276,12 +321,13 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => {
       pages: clonePages(s.pages),
       activePageId: s.activePageId,
       selectedPageIds: [...s.selectedPageIds],
+      watermarkConfig: { ...s.watermarkConfig },
+      pageNumberConfig: { ...s.pageNumberConfig },
       actionLabel: s.currentActionLabel || 'Kondisi Awal Dokumen',
       timestamp: s.currentActionTimestamp || Date.now(),
     };
   };
 
-  // Helper agar setiap perubahan pada tab aktif juga langsung terpantul di state.tabs
   const setActiveTabMutation = (patch: Partial<DocumentStoreState>) => {
     set((s) => {
       const merged = { ...s, ...patch } as DocumentStoreState;
@@ -316,10 +362,13 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => {
     selectedPageIds: [],
     selectedAnnotationId: null,
     securityConfig: createDefaultSecurityConfig(),
+    watermarkConfig: createDefaultWatermarkConfig(),
+    pageNumberConfig: createDefaultPageNumberConfig(),
+    sanitizeMetadataOnSave: false,
 
     activeTool: 'select',
     toolStyles: {
-      textColor: '#111827',
+      textColor: '#15161b',
       textBgColor: 'transparent',
       fontSizePt: 14,
       fontFamily: 'Helvetica',
@@ -330,6 +379,11 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => {
       highlightOpacity: 0.38,
       drawColor: '#dc2626',
       drawStrokeWidthPt: 2.5,
+      shapeColor: '#15161b',
+      shapeFillColor: 'transparent',
+      shapeStrokeWidthPt: 2.2,
+      noteColor: '#ffd8c2',
+      redactColor: '#000000',
     },
     pendingStampImage: null,
 
@@ -352,6 +406,13 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => {
     wordOcrModalOpen: false,
     protectModalOpen: false,
     historyModalOpen: false,
+    compressModalOpen: false,
+    watermarkModalOpen: false,
+    convertSuiteModalOpen: false,
+    convertSuiteTab: 'excel',
+    cropModalOpen: false,
+    stampModalOpen: false,
+    compareModalOpen: false,
     savedSignatures: loadSavedSignatures(),
 
     toastMessage: null,
@@ -365,7 +426,6 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => {
       if (docs.length === 0) return;
       const state = get();
 
-      // Simpan snapshot tab aktif saat ini terlebih dahulu
       let nextTabs = syncActiveFieldsIntoTabs(
         state.tabs,
         state.activeTabId,
@@ -375,8 +435,6 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => {
       let targetTabToFocus: DocumentTabSession | null = null;
 
       for (const item of docs) {
-        // Jika file dengan filePath sama persis sudah terbuka dan belum diedit, fokuskan tab tersebut?
-        // Namun jika user memang sengaja membuka lagi atau tanpa filePath (dokumen kosong), buat tab baru
         const existingSamePath =
           item.source.filePath &&
           nextTabs.find(
@@ -386,7 +444,6 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => {
           );
 
         if (existingSamePath) {
-          // Bebaskan source duplikat baru karena kita fokus ke tab yang sudah ada
           releasePdfSourceCache(item.source.id);
           targetTabToFocus = existingSamePath;
           continue;
@@ -413,6 +470,9 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => {
           zoom: 1.15,
           fitMode: 'fit-width',
           securityConfig: createDefaultSecurityConfig(item.source.openPassword),
+          watermarkConfig: createDefaultWatermarkConfig(),
+          pageNumberConfig: createDefaultPageNumberConfig(),
+          sanitizeMetadataOnSave: false,
         };
 
         nextTabs = [...nextTabs, newTab];
@@ -477,7 +537,6 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => {
       const closingTab = syncedTabs[closingIdx];
       const remainingTabs = syncedTabs.filter((t) => t.id !== tabId);
 
-      // Bebaskan cache PDF.js hanya untuk sourceDocId yang tidak dipakai tab lain
       const stillUsedSourceIds = new Set<string>();
       for (const t of remainingTabs) {
         for (const sid of t.sources.keys()) {
@@ -507,6 +566,9 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => {
           selectedPageIds: [],
           selectedAnnotationId: null,
           securityConfig: createDefaultSecurityConfig(),
+          watermarkConfig: createDefaultWatermarkConfig(),
+          pageNumberConfig: createDefaultPageNumberConfig(),
+          sanitizeMetadataOnSave: false,
           pendingStampImage: null,
           searchMatches: [],
           searchQuery: '',
@@ -514,7 +576,6 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => {
         return;
       }
 
-      // Jika tab yang ditutup bukan tab aktif, pertahankan tab aktif saat ini
       if (state.activeTabId && state.activeTabId !== tabId) {
         set({ tabs: remainingTabs });
         return;
@@ -535,7 +596,6 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => {
       if (incoming.length === 0) return;
       const state = get();
 
-      // Jika belum ada tab terbuka, gabungkan semuanya menjadi 1 tab dokumen gabungan baru
       if (state.pages.length === 0 || !state.activeTabId) {
         const nextSources = new Map<string, LoadedSourcePdf>();
         const allPages: VirtualPage[] = [];
@@ -564,6 +624,9 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => {
           zoom: 1.15,
           fitMode: 'fit-width',
           securityConfig: createDefaultSecurityConfig(),
+          watermarkConfig: createDefaultWatermarkConfig(),
+          pageNumberConfig: createDefaultPageNumberConfig(),
+          sanitizeMetadataOnSave: false,
         };
 
         set({
@@ -684,9 +747,11 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => {
         if (!targetSet.has(p.id)) return p;
         const nextAdded: RotationAngle = normalizeRotation(p.addedRotation + delta);
         const rotatedAnnots = p.annotations.map((a) => rotateAnnotationWithPage(a, delta));
+        const rotatedCrop = rotateCropInsets(p.cropInsets, delta);
         return {
           ...p,
           addedRotation: nextAdded,
+          cropInsets: rotatedCrop,
           annotations: rotatedAnnots,
         };
       });
@@ -770,6 +835,7 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => {
       const cloned: VirtualPage = {
         ...target,
         id: `page_${crypto.randomUUID()}`,
+        cropInsets: target.cropInsets ? { ...target.cropInsets } : undefined,
         annotations: target.annotations.map((a) => ({
           ...(a.type === 'draw' ? { ...a, points: a.points.map((pt) => ({ ...pt })) } : a),
           id: `ann_${crypto.randomUUID()}`,
@@ -795,6 +861,65 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => {
       });
     },
 
+    setCropInsetsForPages: (pageIds, insets) => {
+      const state = get();
+      const targetSet = new Set(pageIds);
+      if (targetSet.size === 0) return;
+
+      const snap = pushSnapshot();
+      const nextPages = state.pages.map((p) =>
+        targetSet.has(p.id)
+          ? { ...p, cropInsets: insets ? { ...insets } : undefined }
+          : p
+      );
+
+      setActiveTabMutation({
+        pages: nextPages,
+        past: [...state.past.slice(-(MAX_HISTORY - 1)), snap],
+        future: [],
+        currentActionLabel: insets
+          ? `Potong margin (${targetSet.size} hal)`
+          : `Reset margin crop (${targetSet.size} hal)`,
+        currentActionTimestamp: Date.now(),
+        isDirty: true,
+      });
+    },
+
+    setWatermarkConfig: (config) => {
+      const state = get();
+      const snap = pushSnapshot();
+      setActiveTabMutation({
+        watermarkConfig: { ...config },
+        past: [...state.past.slice(-(MAX_HISTORY - 1)), snap],
+        future: [],
+        currentActionLabel: config.enabled ? 'Pasang Watermark' : 'Hapus Watermark',
+        currentActionTimestamp: Date.now(),
+        isDirty: true,
+      });
+    },
+
+    setPageNumberConfig: (config) => {
+      const state = get();
+      const snap = pushSnapshot();
+      setActiveTabMutation({
+        pageNumberConfig: { ...config },
+        past: [...state.past.slice(-(MAX_HISTORY - 1)), snap],
+        future: [],
+        currentActionLabel: config.enabled
+          ? 'Pasang Nomor Halaman'
+          : 'Nonaktifkan Nomor Halaman',
+        currentActionTimestamp: Date.now(),
+        isDirty: true,
+      });
+    },
+
+    setSanitizeMetadataOnSave: (sanitize) => {
+      setActiveTabMutation({
+        sanitizeMetadataOnSave: sanitize,
+        isDirty: true,
+      });
+    },
+
     addAnnotation: (pageId, annotation) => {
       const state = get();
       const snap = pushSnapshot();
@@ -806,10 +931,17 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => {
         whiteout: 'Tambah Whiteout',
         highlight: 'Tambah Highlight',
         draw: 'Tambah Coretan',
+        rect: 'Tambah Bentuk Kotak',
+        ellipse: 'Tambah Bentuk Lingkaran',
+        arrow: 'Tambah Panah Penunjuk',
+        note: 'Tambah Sticky Note',
+        redact: 'Tandai Sensor Permanen (Redact)',
         image:
           annotation.type === 'image' && annotation.isSignature
             ? 'Tambah Tanda Tangan'
-            : 'Tambah Gambar',
+            : annotation.type === 'image' && annotation.isStamp
+              ? 'Tempel Stempel Bisnis'
+              : 'Tambah Gambar',
       };
       setActiveTabMutation({
         pages: nextPages,
@@ -913,6 +1045,8 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => {
         pages: prev.pages,
         activePageId: prev.activePageId,
         selectedPageIds: prev.selectedPageIds,
+        watermarkConfig: prev.watermarkConfig,
+        pageNumberConfig: prev.pageNumberConfig,
         selectedAnnotationId: null,
         past: state.past.slice(0, -1),
         future: [currentSnap, ...state.future.slice(0, MAX_HISTORY - 1)],
@@ -931,6 +1065,8 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => {
         pages: next.pages,
         activePageId: next.activePageId,
         selectedPageIds: next.selectedPageIds,
+        watermarkConfig: next.watermarkConfig,
+        pageNumberConfig: next.pageNumberConfig,
         selectedAnnotationId: null,
         past: [...state.past.slice(-(MAX_HISTORY - 1)), currentSnap],
         future: state.future.slice(1),
@@ -961,7 +1097,9 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => {
         activeTool: tool,
         selectedAnnotationId: tool === 'select' ? s.selectedAnnotationId : null,
         pendingStampImage:
-          tool === 'image' || tool === 'signature' ? s.pendingStampImage : null,
+          tool === 'image' || tool === 'signature' || tool === 'stamp'
+            ? s.pendingStampImage
+            : null,
       })),
 
     updateToolStyles: (patch) =>
@@ -1051,6 +1189,14 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => {
     setWordOcrModalOpen: (open) => set({ wordOcrModalOpen: open }),
     setProtectModalOpen: (open) => set({ protectModalOpen: open }),
     setHistoryModalOpen: (open) => set({ historyModalOpen: open }),
+    setCompressModalOpen: (open) => set({ compressModalOpen: open }),
+    setWatermarkModalOpen: (open) => set({ watermarkModalOpen: open }),
+    setConvertSuiteModalOpen: (open) => set({ convertSuiteModalOpen: open }),
+    openConvertSuiteModal: (tab) =>
+      set({ convertSuiteTab: tab, convertSuiteModalOpen: true }),
+    setCropModalOpen: (open) => set({ cropModalOpen: open }),
+    setStampModalOpen: (open) => set({ stampModalOpen: open }),
+    setCompareModalOpen: (open) => set({ compareModalOpen: open }),
     setSecurityConfig: (config) =>
       setActiveTabMutation({
         securityConfig: config,

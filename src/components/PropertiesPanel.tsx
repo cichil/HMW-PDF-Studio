@@ -16,9 +16,10 @@ interface PropertiesPanelProps {
   onMergePdf: (position: MergePosition) => void;
 }
 
-const TEXT_SWATCHES = ['#111827', '#1d4ed8', '#dc2626', '#047857', '#7c3aed', '#ffffff'];
+const TEXT_SWATCHES = ['#15161b', '#1d4ed8', '#dc2626', '#047857', '#7c3aed', '#ffffff'];
 const HIGHLIGHT_SWATCHES = ['#fde047', '#86efac', '#93c5fd', '#f9a8d4', '#fdba74'];
-const WHITEOUT_SWATCHES = ['#ffffff', '#f8fafc', '#fefce8', '#0f172a'];
+const WHITEOUT_SWATCHES = ['#ffffff', '#f8fafc', '#fefce8', '#15161b'];
+const NOTE_SWATCHES = ['#ffd8c2', '#cfe3ff', '#d3f5e3', '#fef08a'];
 
 export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({ onMergePdf }) => {
   const pages = useDocumentStore((s) => s.pages);
@@ -41,6 +42,9 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({ onMergePdf }) 
 
   const flattenFormsOnSave = useDocumentStore((s) => s.flattenFormsOnSave);
   const setFlattenFormsOnSave = useDocumentStore((s) => s.setFlattenFormsOnSave);
+  const sanitizeMetadataOnSave = useDocumentStore((s) => s.sanitizeMetadataOnSave);
+  const setSanitizeMetadataOnSave = useDocumentStore((s) => s.setSanitizeMetadataOnSave);
+  const setCropModalOpen = useDocumentStore((s) => s.setCropModalOpen);
 
   const activePage = pages.find((p) => p.id === activePageId) ?? null;
   const activePageIndex = pages.findIndex((p) => p.id === activePageId);
@@ -70,9 +74,21 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({ onMergePdf }) 
                     ? 'Highlight'
                     : selectedAnnot.type === 'draw'
                       ? 'Coretan'
-                      : selectedAnnot.type === 'image' && selectedAnnot.isSignature
-                        ? 'Tanda Tangan'
-                        : 'Gambar'}
+                      : selectedAnnot.type === 'rect'
+                        ? 'Kotak'
+                        : selectedAnnot.type === 'ellipse'
+                          ? 'Lingkaran'
+                          : selectedAnnot.type === 'arrow'
+                            ? 'Panah'
+                            : selectedAnnot.type === 'note'
+                              ? 'Sticky Note'
+                              : selectedAnnot.type === 'redact'
+                                ? 'Sensor Permanen'
+                                : selectedAnnot.type === 'image' && selectedAnnot.isSignature
+                                  ? 'Tanda Tangan'
+                                  : selectedAnnot.type === 'image' && selectedAnnot.isStamp
+                                    ? 'Stempel'
+                                    : 'Gambar'}
             </span>
             <button
               type="button"
@@ -317,6 +333,101 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({ onMergePdf }) 
               </div>
             </>
           )}
+
+          {(selectedAnnot.type === 'rect' ||
+            selectedAnnot.type === 'ellipse' ||
+            selectedAnnot.type === 'arrow') && (
+            <>
+              <div className="prop-row">
+                <span className="prop-label">Tebal Garis</span>
+                <input
+                  type="range"
+                  min={1}
+                  max={12}
+                  step={0.5}
+                  value={selectedAnnot.strokeWidthPt}
+                  onChange={(e) =>
+                    updateAnnotation(activePage.id, selectedAnnot.id, (prev) =>
+                      prev.type === 'rect' || prev.type === 'ellipse' || prev.type === 'arrow'
+                        ? { ...prev, strokeWidthPt: Number(e.target.value) }
+                        : prev
+                    )
+                  }
+                />
+              </div>
+              <div className="color-swatches">
+                {TEXT_SWATCHES.slice(0, 5).map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    className={`swatch-btn ${selectedAnnot.color === c ? 'active' : ''}`}
+                    style={{ background: c }}
+                    onClick={() =>
+                      updateAnnotation(
+                        activePage.id,
+                        selectedAnnot.id,
+                        (prev) =>
+                          prev.type === 'rect' || prev.type === 'ellipse' || prev.type === 'arrow'
+                            ? { ...prev, color: c }
+                            : prev,
+                        true
+                      )
+                    }
+                  />
+                ))}
+              </div>
+            </>
+          )}
+
+          {selectedAnnot.type === 'note' && (
+            <div>
+              <div className="prop-label" style={{ marginBottom: 6 }}>
+                Warna Catatan Tempel
+              </div>
+              <div className="color-swatches">
+                {NOTE_SWATCHES.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    className={`swatch-btn ${selectedAnnot.color === c ? 'active' : ''}`}
+                    style={{ background: c }}
+                    onClick={() =>
+                      updateAnnotation(
+                        activePage.id,
+                        selectedAnnot.id,
+                        (prev) => (prev.type === 'note' ? { ...prev, color: c } : prev),
+                        true
+                      )
+                    }
+                  />
+                ))}
+              </div>
+            </div>
+          )}
+
+          {selectedAnnot.type === 'redact' && (
+            <>
+              <div className="prop-row">
+                <span className="prop-label">Label Sensor</span>
+                <input
+                  type="text"
+                  className="prop-input"
+                  placeholder="Misal: RAHASIA"
+                  style={{ width: 130 }}
+                  value={selectedAnnot.overlayLabel || ''}
+                  onChange={(e) =>
+                    updateAnnotation(activePage.id, selectedAnnot.id, (prev) =>
+                      prev.type === 'redact' ? { ...prev, overlayLabel: e.target.value } : prev
+                    )
+                  }
+                />
+              </div>
+              <p style={{ fontSize: 11, color: 'var(--danger)', lineHeight: 1.4 }}>
+                Saat disimpan, teks &amp; objek asli di bawah area sensor ini akan dihancurkan
+                permanen (tidak bisa disalin atau dibongkar lagi).
+              </p>
+            </>
+          )}
         </div>
       ) : (
         /* Pengaturan Default Tool Aktif */
@@ -433,10 +544,66 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({ onMergePdf }) 
             </>
           )}
 
+          {(activeTool === 'rect' || activeTool === 'ellipse' || activeTool === 'arrow') && (
+            <>
+              <div className="prop-row">
+                <span className="prop-label">Ketebalan ({toolStyles.shapeStrokeWidthPt}pt)</span>
+                <input
+                  type="range"
+                  min={1}
+                  max={12}
+                  step={0.5}
+                  value={toolStyles.shapeStrokeWidthPt}
+                  onChange={(e) =>
+                    updateToolStyles({ shapeStrokeWidthPt: Number(e.target.value) })
+                  }
+                />
+              </div>
+              <div className="color-swatches">
+                {TEXT_SWATCHES.slice(0, 5).map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    className={`swatch-btn ${toolStyles.shapeColor === c ? 'active' : ''}`}
+                    style={{ background: c }}
+                    onClick={() => updateToolStyles({ shapeColor: c })}
+                  />
+                ))}
+              </div>
+            </>
+          )}
+
+          {activeTool === 'note' && (
+            <div>
+              <div className="prop-label" style={{ marginBottom: 6 }}>
+                Warna Sticky Note
+              </div>
+              <div className="color-swatches">
+                {NOTE_SWATCHES.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    className={`swatch-btn ${toolStyles.noteColor === c ? 'active' : ''}`}
+                    style={{ background: c }}
+                    onClick={() => updateToolStyles({ noteColor: c })}
+                  />
+                ))}
+              </div>
+            </div>
+          )}
+
+          {activeTool === 'redact' && (
+            <p style={{ fontSize: 11.5, color: 'var(--danger)', lineHeight: 1.45 }}>
+              Tarik kotak pada NIK, nominal, atau data rahasia. Saat dokumen disimpan, piksel &amp;
+              lapisan teks di bawah area ini akan dibakar hitam secara permanen.
+            </p>
+          )}
+
           {(activeTool === 'select' ||
             activeTool === 'pan' ||
             activeTool === 'image' ||
-            activeTool === 'signature') && (
+            activeTool === 'signature' ||
+            activeTool === 'stamp') && (
             <p style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
               Pilih objek anotasi di halaman untuk mengatur propertinya, atau isi langsung kolom
               formulir PDF yang berwarna biru muda.
@@ -540,6 +707,20 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({ onMergePdf }) 
               </button>
             </div>
           </div>
+
+          <button
+            type="button"
+            className="tb-btn"
+            style={{
+              border: '1px solid var(--border-subtle)',
+              width: '100%',
+              marginTop: 4,
+              fontSize: 12,
+            }}
+            onClick={() => setCropModalOpen(true)}
+          >
+            <span>Potong Margin Halaman (Crop)...</span>
+          </button>
         </div>
       )}
 
@@ -559,11 +740,15 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({ onMergePdf }) 
                   alignItems: 'center',
                   justifyContent: 'space-between',
                   padding: '5px 8px',
-                  borderRadius: 6,
+                  borderRadius: 12,
                   background:
                     ann.id === selectedAnnotationId
                       ? 'var(--bg-active)'
                       : 'var(--bg-panel-elevated)',
+                  color:
+                    ann.id === selectedAnnotationId
+                      ? 'var(--text-on-active)'
+                      : 'var(--text-primary)',
                   cursor: 'pointer',
                   fontSize: 12,
                 }}
@@ -584,9 +769,21 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({ onMergePdf }) 
                         ? 'Highlight'
                         : ann.type === 'draw'
                           ? 'Coretan'
-                          : ann.type === 'image' && ann.isSignature
-                            ? 'Tanda Tangan'
-                            : 'Gambar'}
+                          : ann.type === 'rect'
+                            ? 'Bentuk Kotak'
+                            : ann.type === 'ellipse'
+                              ? 'Bentuk Lingkaran'
+                              : ann.type === 'arrow'
+                                ? 'Panah Penunjuk'
+                                : ann.type === 'note'
+                                  ? `Catatan: "${ann.text.slice(0, 14)}"`
+                                  : ann.type === 'redact'
+                                    ? 'Sensor Permanen'
+                                    : ann.type === 'image' && ann.isSignature
+                                      ? 'Tanda Tangan'
+                                      : ann.type === 'image' && ann.isStamp
+                                        ? 'Stempel Bisnis'
+                                        : 'Gambar'}
                 </span>
                 <button
                   type="button"
@@ -629,6 +826,33 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({ onMergePdf }) 
             <br />
             <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>
               Mengunci isi form menjadi teks permanen saat disimpan agar tidak bisa diubah lagi.
+            </span>
+          </span>
+        </label>
+
+        <label
+          style={{
+            display: 'flex',
+            alignItems: 'flex-start',
+            gap: 8,
+            cursor: 'pointer',
+            fontSize: 12,
+            lineHeight: 1.4,
+            marginTop: 4,
+          }}
+        >
+          <input
+            type="checkbox"
+            checked={sanitizeMetadataOnSave}
+            onChange={(e) => setSanitizeMetadataOnSave(e.target.checked)}
+            style={{ marginTop: 2 }}
+          />
+          <span>
+            <strong>Bersihkan Metadata (Sanitize)</strong>
+            <br />
+            <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>
+              Menghapus nama pembuat (Author), aplikasi asal, &amp; riwayat tersembunyi saat
+              disimpan.
             </span>
           </span>
         </label>

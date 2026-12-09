@@ -1,4 +1,4 @@
-import type { PageAnnotation, RotationAngle } from '@/types/pdf';
+import type { PageAnnotation, PageCropInsets, RotationAngle } from '@/types/pdf';
 
 export interface UnrotatedPageGeometry {
   widthPt: number;
@@ -75,6 +75,35 @@ export function rotateVisualBox(
   };
 }
 
+export function rotateCropInsets(
+  insets: PageCropInsets | undefined,
+  delta: 90 | -90 | 180
+): PageCropInsets | undefined {
+  if (!insets) return undefined;
+  if (delta === 90) {
+    return {
+      top: insets.left,
+      right: insets.top,
+      bottom: insets.right,
+      left: insets.bottom,
+    };
+  }
+  if (delta === -90) {
+    return {
+      top: insets.right,
+      right: insets.bottom,
+      bottom: insets.left,
+      left: insets.top,
+    };
+  }
+  return {
+    top: insets.bottom,
+    right: insets.left,
+    bottom: insets.top,
+    left: insets.right,
+  };
+}
+
 /**
  * Memutar anotasi halaman agar tetap menempel pada posisi fisik halaman ketika halaman diputar.
  */
@@ -91,6 +120,26 @@ export function rotateAnnotationWithPage(
       ...nextBox,
       orientation: nextOrientation,
       points: annot.points.map((pt) => rotateVisualPoint(pt.x, pt.y, delta)),
+    };
+  }
+
+  if (
+    annot.type === 'arrow' &&
+    annot.startX !== undefined &&
+    annot.startY !== undefined &&
+    annot.endX !== undefined &&
+    annot.endY !== undefined
+  ) {
+    const s = rotateVisualPoint(annot.startX, annot.startY, delta);
+    const e = rotateVisualPoint(annot.endX, annot.endY, delta);
+    return {
+      ...annot,
+      ...nextBox,
+      orientation: nextOrientation,
+      startX: s.x,
+      startY: s.y,
+      endX: e.x,
+      endY: e.y,
     };
   }
 
