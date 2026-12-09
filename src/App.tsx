@@ -599,6 +599,12 @@ export const App: React.FC = () => {
       }}
       onDrop={handleDropFiles}
     >
+      {/* Ambient Aurora Orbs for Glassmorphism Refraction */}
+      <div className="glass-ambient-backdrop" aria-hidden="true">
+        <div className="glass-orb orb-sapphire" />
+        <div className="glass-orb orb-cyan" />
+        <div className="glass-orb orb-violet" />
+      </div>
       {/* Hidden Browser Fallback Inputs */}
       <input
         ref={browserPdfInputRef}

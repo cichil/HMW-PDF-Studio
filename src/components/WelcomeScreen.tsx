@@ -98,11 +98,12 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                     fontSize: 10.5,
                     fontWeight: 700,
                     letterSpacing: '0.06em',
-                    padding: '2px 8px',
+                    padding: '2px 9px',
                     borderRadius: 999,
                     background: 'var(--accent-soft)',
                     color: 'var(--accent)',
-                    border: '1px solid var(--accent)',
+                    border: '1px solid rgba(59, 130, 246, 0.36)',
+                    boxShadow: 'inset 0 1px 0 var(--glass-rim)',
                   }}
                 >
                   HMW STUDIOS
@@ -138,20 +139,50 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
         </div>
 
         <div className="welcome-dropzone">
-          <Sparkles size={32} style={{ color: 'var(--accent)' }} />
+          <div
+            style={{
+              width: 56,
+              height: 56,
+              borderRadius: 18,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              background: 'var(--accent-soft)',
+              border: '1px solid rgba(59, 130, 246, 0.32)',
+              boxShadow:
+                '0 8px 22px rgba(37, 99, 235, 0.16), inset 0 1px 0 var(--glass-rim)',
+            }}
+          >
+            <Sparkles size={28} style={{ color: 'var(--accent)' }} />
+          </div>
           <div>
-            <h2 style={{ fontSize: 17, fontWeight: 700, marginBottom: 4 }}>
+            <h2 style={{ fontSize: 17.5, fontWeight: 700, marginBottom: 5 }}>
               Tarik &amp; Lepas File PDF ke Sini
             </h2>
-            <p style={{ color: 'var(--text-secondary)', fontSize: 12.5 }}>
+            <p style={{ color: 'var(--text-secondary)', fontSize: 12.5, maxWidth: 640 }}>
               Mendukung Multi-Tab, Buka &amp; Kunci Password PDF (AES-256), Putar, Hapus, Gabung
-              (Merge), Split, Konversi ke Word (.docx + OCR Offline), Tanda Tangan &amp; Isi Form
+              (Merge), Split, Konversi ke Word (.docx + OCR HD 300 DPI), Tanda Tangan &amp; Isi Form
             </p>
           </div>
 
           <div className="welcome-actions-grid">
             <button type="button" className="action-tile" onClick={onOpenPdf}>
-              <FolderOpen size={22} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+              <div
+                style={{
+                  width: 40,
+                  height: 40,
+                  borderRadius: 12,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  background: 'var(--accent-soft)',
+                  border: '1px solid rgba(59, 130, 246, 0.28)',
+                  boxShadow: 'inset 0 1px 0 var(--glass-rim)',
+                  flexShrink: 0,
+                }}
+              >
+                <FolderOpen size={20} style={{ color: 'var(--accent)' }} />
+              </div>
               <div>
                 <div style={{ fontWeight: 700 }}>Buka Dokumen PDF</div>
                 <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
@@ -161,7 +192,22 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
             </button>
 
             <button type="button" className="action-tile" onClick={onMergeMultiplePdfs}>
-              <Files size={22} style={{ color: 'var(--success)', flexShrink: 0 }} />
+              <div
+                style={{
+                  width: 40,
+                  height: 40,
+                  borderRadius: 12,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  background: 'rgba(16, 185, 129, 0.14)',
+                  border: '1px solid rgba(16, 185, 129, 0.3)',
+                  boxShadow: 'inset 0 1px 0 var(--glass-rim)',
+                  flexShrink: 0,
+                }}
+              >
+                <Files size={20} style={{ color: 'var(--success)' }} />
+              </div>
               <div>
                 <div style={{ fontWeight: 700 }}>Gabung Beberapa PDF</div>
                 <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
@@ -171,7 +217,22 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
             </button>
 
             <button type="button" className="action-tile" onClick={onCreateBlankPdf}>
-              <FilePlus2 size={22} style={{ color: 'var(--warning)', flexShrink: 0 }} />
+              <div
+                style={{
+                  width: 40,
+                  height: 40,
+                  borderRadius: 12,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  background: 'rgba(245, 158, 11, 0.14)',
+                  border: '1px solid rgba(245, 158, 11, 0.32)',
+                  boxShadow: 'inset 0 1px 0 var(--glass-rim)',
+                  flexShrink: 0,
+                }}
+              >
+                <FilePlus2 size={20} style={{ color: 'var(--warning)' }} />
+              </div>
               <div>
                 <div style={{ fontWeight: 700 }}>Buat PDF Kosong Baru</div>
                 <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>

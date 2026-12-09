@@ -2,6 +2,14 @@
 
 Seluruh perubahan penting pada proyek **HMW PDF Studio** (*by **HMW Studios***) didokumentasikan di file ini.
 
+## [1.2.0] - 2026-12-09
+
+### Diubah & Ditingkatkan
+- **Desain Antarmuka Glassmorphism (*Frosted Crystal Glass*)**:
+  - Sistem tema **Glassmorphism** penuh untuk **Mode Terang (*Frosted Pearl & Sapphire Glass* — Default)** dan **Mode Gelap (*Smoked Obsidian & Electric Sapphire Glass*)** dengan latar *ambient aurora orbs* halus.
+  - Efek kaca buram (`backdrop-filter: blur() saturate()`) beserta kilau tepi spekular (*inner glass rim*) pada bar multi-tab kapsul, toolbar melayang, panel thumbnail & panel properti bundar melayang, kotak pencarian *popover*, layar sambutan (*Welcome Screen*), notifikasi *toast*, serta seluruh dialog modal.
+  - Kertas dokumen PDF tetap putih tajam (*opaque*) agar keterbacaan teks & kontras dokumen 100% terjaga.
+
 ## [1.1.0] - 2026-12-09
 
 ### Ditingkatkan
