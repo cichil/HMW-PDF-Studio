@@ -66,14 +66,14 @@ jobs:
           npm run typecheck
           npm test
 
-      - name: Build & Package Windows Portable .exe
+      - name: Build & Package Windows Setup Installer + Portable .exe
         if: steps.meta.outputs.should_release == 'true'
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: npm run package:win
 
-      - name: Publish GitHub Release & Attach Portable .exe
+      - name: Publish GitHub Release & Attach Setup + Portable .exe
         if: steps.meta.outputs.should_release == 'true'
         uses: softprops/action-gh-release@v2
         with:
@@ -82,4 +82,5 @@ jobs:
           generate_release_notes: true
           make_latest: true
           files: |
+            release/HMW-PDF-Studio-*-Setup.exe
             release/HMW-PDF-Studio-*-Portable.exe

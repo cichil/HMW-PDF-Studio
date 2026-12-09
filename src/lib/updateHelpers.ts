@@ -75,10 +75,12 @@ export function isAllowedUpdateDownloadUrl(rawUrl: string): boolean {
 }
 
 /**
- * Memilih berkas aset Portable Windows .exe terbaik dari daftar aset GitHub Release.
+ * Memilih berkas aset Windows .exe terbaik dari daftar aset GitHub Release
+ * sesuai mode aplikasi pengguna ('installer' untuk Setup NSIS atau 'portable' untuk Portable .exe).
  */
 export function pickBestWindowsAsset(
-  assets: GitHubReleaseAssetLike[] | undefined
+  assets: GitHubReleaseAssetLike[] | undefined,
+  preference: 'installer' | 'portable' = 'portable'
 ): UpdateAssetInfo | undefined {
   if (!Array.isArray(assets) || assets.length === 0) return undefined;
   const exeAssets = assets.filter(
@@ -91,9 +93,15 @@ export function pickBestWindowsAsset(
   if (exeAssets.length === 0) return undefined;
 
   const preferred =
-    exeAssets.find((a) => /hmw-pdf-studio.*portable\.exe$/i.test(a.name!)) ??
-    exeAssets.find((a) => /portable\.exe$/i.test(a.name!)) ??
-    exeAssets[0];
+    preference === 'installer'
+      ? exeAssets.find((a) => /hmw-pdf-studio.*setup\.exe$/i.test(a.name!)) ??
+        exeAssets.find((a) => /setup\.exe$/i.test(a.name!)) ??
+        exeAssets.find((a) => /hmw-pdf-studio.*portable\.exe$/i.test(a.name!)) ??
+        exeAssets[0]
+      : exeAssets.find((a) => /hmw-pdf-studio.*portable\.exe$/i.test(a.name!)) ??
+        exeAssets.find((a) => /portable\.exe$/i.test(a.name!)) ??
+        exeAssets.find((a) => /hmw-pdf-studio.*setup\.exe$/i.test(a.name!)) ??
+        exeAssets[0];
 
   return {
     fileName: preferred.name!,

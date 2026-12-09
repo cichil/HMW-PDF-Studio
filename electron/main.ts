@@ -822,20 +822,43 @@ function registerIpcHandlers(): void {
   });
 }
 
-app.whenReady().then(async () => {
-  if (process.platform === 'win32') {
-    app.setAppUserModelId('com.hmwstudios.pdfstudio');
-  }
-  buildIndonesianMenu();
-  registerIpcHandlers();
-  await createMainWindow();
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
 
-  app.on('activate', async () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      await createMainWindow();
+if (!gotSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on('second-instance', async (_event, commandLine) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
+
+      const pdfArg = commandLine
+        .slice(1)
+        .find((arg) => !arg.startsWith('-') && arg.toLowerCase().endsWith('.pdf'));
+      if (pdfArg && fsSync.existsSync(pdfArg)) {
+        const payload = await readPdfPayload(path.resolve(pdfArg));
+        if (payload && mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('app:openPdfFromArg', payload);
+        }
+      }
     }
   });
-});
+
+  app.whenReady().then(async () => {
+    if (process.platform === 'win32') {
+      app.setAppUserModelId('com.hmwstudios.pdfstudio');
+    }
+    buildIndonesianMenu();
+    registerIpcHandlers();
+    await createMainWindow();
+
+    app.on('activate', async () => {
+      if (BrowserWindow.getAllWindows().length === 0) {
+        await createMainWindow();
+      }
+    });
+  });
+}
 
 app.on('will-quit', () => {
   void shutdownOcrWorker();

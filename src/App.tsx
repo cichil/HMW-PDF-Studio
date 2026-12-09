@@ -661,6 +661,19 @@ export const App: React.FC = () => {
       useDocumentStore.getState().setUpdateDownloadProgress(prog);
     });
 
+    const unsubOpenExternal = window.electronAPI?.onOpenExternalPdf?.((payload) => {
+      void loadPdfWithPasswordPrompt({
+        fileName: payload.fileName,
+        filePath: payload.filePath,
+        bytes: payload.bytes,
+      }).then((loaded) => {
+        if (loaded) {
+          openDocumentsInTabs([loaded]);
+          showToast(`Membuka ${loaded.source.fileName} di tab baru`, 'info');
+        }
+      });
+    });
+
     const initialTimer = window.setTimeout(() => {
       void useDocumentStore.getState().checkForUpdates({ silent: true });
     }, 3500);
@@ -671,10 +684,11 @@ export const App: React.FC = () => {
 
     return () => {
       unsubProgress?.();
+      unsubOpenExternal?.();
       window.clearTimeout(initialTimer);
       window.clearInterval(periodicTimer);
     };
-  }, []);
+  }, [loadPdfWithPasswordPrompt, openDocumentsInTabs, showToast]);
 
   // Drag & Drop File PDF / Gambar langsung ke Window Aplikasi
   const handleDropFiles = async (e: React.DragEvent<HTMLDivElement>) => {

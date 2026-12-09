@@ -2,6 +2,15 @@
 
 Seluruh perubahan penting pada proyek **HMW PDF Studio** (*by **HMW Studios***) didokumentasikan di file ini.
 
+## [2.2.1] - 2026-12-09
+
+### Ditambahkan (Windows Setup Installer NSIS + Asosiasi File `.pdf`)
+- **Windows Setup Installer Resmi (`HMW-PDF-Studio-2.2.1-Setup.exe` — NSIS)**:
+  - Wizard instalasi Windows standar (*Pilih folder instalasi*, *Shortcut* Desktop & Start Menu berikon HMW PDF, Uninstaller di *Add/Remove Programs*, serta menjaga riwayat & TTD tersimpan saat *uninstall*/*upgrade*).
+  - **Asosiasi File `.pdf` + *Single-Instance Tab Opening***: File `.pdf` dapat dibuka langsung ke **HMW PDF Studio** dari Windows Explorer (*Open with* / *double-click*) dan otomatis terbuka di tab baru pada jendela yang sudah berjalan.
+- **Auto-Updater Cerdas (`Setup` vs `Portable`) & GitHub Release Ganda**:
+  - Otomatis mengunduh `Setup.exe` bila pengguna menjalankan versi terinstal, atau `Portable.exe` bila menjalankan versi portable, serta GitHub Actions kini melampirkan kedua paket `.exe` sekaligus pada setiap rilis.
+
 ## [2.2.0] - 2026-12-09
 
 ### Ditambahkan (Notifikasi Pembaruan Otomatis & Update 1-Klik)

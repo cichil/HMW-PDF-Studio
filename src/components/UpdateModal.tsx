@@ -313,7 +313,7 @@ export const UpdateModal: React.FC = () => {
                     <div style={{ color: 'var(--text-secondary)', marginTop: 2 }}>
                       {updateInfo.isPortableMode
                         ? 'Klik Pasang & Mulai Ulang untuk mengganti file Portable .exe secara otomatis dan langsung membuka versi baru.'
-                        : 'Klik Pasang & Mulai Ulang untuk langsung meluncurkan versi baru dari folder unduhan.'}
+                        : 'Klik Pasang & Mulai Ulang untuk menutup aplikasi dan langsung menjalankan Setup Installer versi baru.'}
                     </div>
                   </div>
                 </div>

@@ -40,6 +40,18 @@ const api: ElectronAPI = {
       ipcRenderer.removeListener('menu:action', handler);
     };
   },
+  onOpenExternalPdf: (callback) => {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      payload: Parameters<typeof callback>[0]
+    ) => {
+      callback(payload);
+    };
+    ipcRenderer.on('app:openPdfFromArg', handler);
+    return () => {
+      ipcRenderer.removeListener('app:openPdfFromArg', handler);
+    };
+  },
   checkForUpdates: () => ipcRenderer.invoke('update:check'),
   downloadUpdate: (asset) => ipcRenderer.invoke('update:download', asset),
   cancelUpdateDownload: () => ipcRenderer.invoke('update:cancelDownload'),

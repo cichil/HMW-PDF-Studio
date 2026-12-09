@@ -151,6 +151,7 @@ export interface ElectronAPI {
   getStartupPdf: () => Promise<OpenedFilePayload | null>;
   getPathForDroppedFile: (file: File) => string;
   onMenuAction: (callback: (action: MenuActionType) => void) => () => void;
+  onOpenExternalPdf: (callback: (file: OpenedFilePayload) => void) => () => void;
   checkForUpdates: () => Promise<UpdateCheckResult>;
   downloadUpdate: (
     asset: UpdateAssetInfo

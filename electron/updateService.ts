@@ -130,7 +130,10 @@ export async function checkForAppUpdates(): Promise<UpdateCheckResult> {
 
     const latestVersion = release.tag_name.replace(/^v/i, '').trim();
     const hasUpdate = compareSemver(latestVersion, currentVersion) > 0;
-    const asset = pickBestWindowsAsset(release.assets);
+    const asset = pickBestWindowsAsset(
+      release.assets,
+      runtime.isPortable ? 'portable' : 'installer'
+    );
 
     return {
       status: hasUpdate ? 'update-available' : 'up-to-date',
@@ -455,22 +458,30 @@ export async function applyDownloadedUpdateAndRestart(params: {
     };
   }
 
-  // Mode unpacked / dev: luncurkan .exe terbaru yang sudah diunduh di folder Downloads & tutup versi lama
-  const openErr = await shell.openPath(filePath);
-  if (openErr) {
-    shell.showItemInFolder(filePath);
-    return {
-      started: false,
-      mode: 'launch-new-exe',
-      launchedPath: filePath,
-      error: `Tidak dapat meluncurkan otomatis (${openErr}). Folder file telah dibuka.`,
-    };
+  // Mode terinstal (NSIS Setup) / unpacked: luncurkan Setup.exe (atau .exe baru) & tutup versi lama
+  try {
+    const child = spawn(filePath, [], {
+      detached: true,
+      stdio: 'ignore',
+    });
+    child.unref();
+  } catch {
+    const openErr = await shell.openPath(filePath);
+    if (openErr) {
+      shell.showItemInFolder(filePath);
+      return {
+        started: false,
+        mode: 'launch-new-exe',
+        launchedPath: filePath,
+        error: `Tidak dapat meluncurkan installer otomatis (${openErr}). Folder file telah dibuka.`,
+      };
+    }
   }
 
   params.onBeforeQuit?.();
   setTimeout(() => {
     app.exit(0);
-  }, 350);
+  }, 300);
 
   return {
     started: true,

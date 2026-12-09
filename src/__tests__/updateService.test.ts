@@ -40,28 +40,34 @@ describe('Auto-Update Semver, Security & Portable Self-Updater Helpers', () => {
     expect(isAllowedUpdateDownloadUrl('https://evil-mirror.example.com/payload.exe')).toBe(false);
   });
 
-  it('selects the official HMW PDF Studio Portable .exe asset from a GitHub release', () => {
-    const asset = pickBestWindowsAsset([
+  it('selects Setup.exe for installed mode and Portable.exe for portable mode from GitHub release assets', () => {
+    const assets = [
       {
         name: 'checksums.txt',
-        browser_download_url: 'https://github.com/cichil/HMW-PDF-Studio/releases/download/v2.2.0/checksums.txt',
+        browser_download_url: 'https://github.com/cichil/HMW-PDF-Studio/releases/download/v2.2.1/checksums.txt',
         size: 120,
       },
       {
-        name: 'helper-tool.exe',
-        browser_download_url: 'https://github.com/cichil/HMW-PDF-Studio/releases/download/v2.2.0/helper-tool.exe',
-        size: 500000,
+        name: 'HMW-PDF-Studio-2.2.1-Setup.exe',
+        browser_download_url:
+          'https://github.com/cichil/HMW-PDF-Studio/releases/download/v2.2.1/HMW-PDF-Studio-2.2.1-Setup.exe',
+        size: 118_000_000,
       },
       {
-        name: 'HMW-PDF-Studio-2.2.0-Portable.exe',
+        name: 'HMW-PDF-Studio-2.2.1-Portable.exe',
         browser_download_url:
-          'https://github.com/cichil/HMW-PDF-Studio/releases/download/v2.2.0/HMW-PDF-Studio-2.2.0-Portable.exe',
+          'https://github.com/cichil/HMW-PDF-Studio/releases/download/v2.2.1/HMW-PDF-Studio-2.2.1-Portable.exe',
         size: 125_000_000,
       },
-    ]);
+    ];
 
-    expect(asset?.fileName).toBe('HMW-PDF-Studio-2.2.0-Portable.exe');
-    expect(asset?.sizeBytes).toBe(125_000_000);
+    const portableAsset = pickBestWindowsAsset(assets, 'portable');
+    expect(portableAsset?.fileName).toBe('HMW-PDF-Studio-2.2.1-Portable.exe');
+    expect(portableAsset?.sizeBytes).toBe(125_000_000);
+
+    const installerAsset = pickBestWindowsAsset(assets, 'installer');
+    expect(installerAsset?.fileName).toBe('HMW-PDF-Studio-2.2.1-Setup.exe');
+    expect(installerAsset?.sizeBytes).toBe(118_000_000);
   });
 
   it('generates safe Windows portable self-replacement batch scripts for both renamed and versioned filenames', () => {

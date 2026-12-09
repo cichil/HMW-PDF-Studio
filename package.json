@@ -1,6 +1,6 @@
 {
   "name": "hmw-pdf-studio",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "private": true,
   "description": "HMW PDF Studio — Aplikasi Desktop PDF Reader & Editor oleh HMW Studios",
   "author": "HMW Studios",
@@ -11,7 +11,9 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "package:dir": "npm run build && electron-builder --dir",
-    "package:win": "npm run build && electron-builder --win portable",
+    "package:win": "npm run build && electron-builder --win nsis portable",
+    "package:win:setup": "npm run build && electron-builder --win nsis",
+    "package:win:portable": "npm run build && electron-builder --win portable",
     "version:patch": "npm version patch -m \"Release v%s\"",
     "version:minor": "npm version minor -m \"Release v%s\"",
     "version:major": "npm version major -m \"Release v%s\""
@@ -69,12 +71,35 @@
       "buildResources": "resources",
       "output": "release"
     },
+    "fileAssociations": [
+      {
+        "ext": "pdf",
+        "name": "Dokumen PDF",
+        "description": "Dokumen PDF — HMW PDF Studio",
+        "role": "Editor",
+        "icon": "resources/icon.ico"
+      }
+    ],
     "win": {
       "icon": "resources/icon.ico",
       "target": [
+        "nsis",
         "portable"
       ],
       "signExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "HMW PDF Studio",
+      "installerIcon": "resources/icon.ico",
+      "uninstallerIcon": "resources/icon.ico",
+      "installerHeaderIcon": "resources/icon.ico",
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "HMW-PDF-Studio-${version}-Setup.${ext}"
     },
     "portable": {
       "artifactName": "HMW-PDF-Studio-${version}-Portable.${ext}"
