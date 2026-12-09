@@ -1,0 +1,96 @@
+export interface OpenedFilePayload {
+  filePath: string;
+  fileName: string;
+  bytes: Uint8Array;
+}
+
+export interface OpenedImagePayload {
+  fileName: string;
+  mimeType: string;
+  bytes: Uint8Array;
+  dataUrl: string;
+}
+
+export interface RecentFileEntry {
+  filePath: string;
+  fileName: string;
+  openedAt: number;
+  sizeBytes?: number;
+  pinned?: boolean;
+}
+
+export type MenuActionType =
+  | 'open'
+  | 'open-history'
+  | 'new-blank'
+  | 'close-tab'
+  | 'next-tab'
+  | 'prev-tab'
+  | 'merge'
+  | 'save'
+  | 'save-as'
+  | 'protect-pdf'
+  | 'export-word'
+  | 'split'
+  | 'undo'
+  | 'redo'
+  | 'zoom-in'
+  | 'zoom-out'
+  | 'zoom-fit-width'
+  | 'zoom-fit-page'
+  | 'rotate-left'
+  | 'rotate-right'
+  | 'delete-page'
+  | 'grid-view'
+  | 'find'
+  | 'toggle-theme';
+
+export interface OcrWordBox {
+  text: string;
+  confidence: number;
+  /** Pixel coordinates relative to input image */
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+export interface ElectronAPI {
+  openPdfDialog: (options?: { multi?: boolean; title?: string }) => Promise<OpenedFilePayload[]>;
+  readPdfByPath: (filePath: string) => Promise<OpenedFilePayload | null>;
+  openImageDialog: () => Promise<OpenedImagePayload | null>;
+  savePdfFile: (payload: {
+    bytes: Uint8Array;
+    defaultPath?: string;
+    forceDialog?: boolean;
+  }) => Promise<{ saved: boolean; filePath?: string; fileName?: string }>;
+  saveSplitFilesDialog: (payload: {
+    files: Array<{ fileName: string; bytes: Uint8Array }>;
+  }) => Promise<{ saved: boolean; folderPath?: string; count: number }>;
+  saveDocxFile: (payload: {
+    bytes: Uint8Array;
+    defaultPath?: string;
+  }) => Promise<{ saved: boolean; filePath?: string; fileName?: string }>;
+  recognizeOcr: (payload: {
+    imageBytes: Uint8Array;
+    lang: 'ind+eng' | 'ind' | 'eng';
+    includeWordBoxes?: boolean;
+  }) => Promise<{ text: string; confidence: number; words: OcrWordBox[] }>;
+  getRecentFiles: () => Promise<RecentFileEntry[]>;
+  togglePinRecentFile: (filePath: string) => Promise<RecentFileEntry[]>;
+  showFileInFolder: (filePath: string) => Promise<void>;
+  removeRecentFile: (filePath: string) => Promise<RecentFileEntry[]>;
+  clearRecentFiles: (includePinned?: boolean) => Promise<RecentFileEntry[]>;
+  setDocumentDirty: (isDirty: boolean, title?: string) => Promise<void>;
+  getStartupPdf: () => Promise<OpenedFilePayload | null>;
+  getPathForDroppedFile: (file: File) => string;
+  onMenuAction: (callback: (action: MenuActionType) => void) => () => void;
+}
+
+declare global {
+  const __APP_VERSION__: string;
+
+  interface Window {
+    electronAPI?: ElectronAPI;
+  }
+}

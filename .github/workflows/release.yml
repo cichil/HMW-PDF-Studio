@@ -1,0 +1,85 @@
+name: Build & Auto-Release HMW PDF Studio (Windows x64)
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Determine release version & check if release needed
+        id: meta
+        shell: pwsh
+        run: |
+          $pkg = Get-Content -Raw -Path "package.json" | ConvertFrom-Json
+          $ver = $pkg.version
+          $tag = "v$ver"
+          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+          if ($env:GITHUB_EVENT_NAME -eq "workflow_dispatch" -or $env:GITHUB_REF_TYPE -eq "tag") {
+            "should_release=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+            Write-Host "Release triggered explicitly for $tag"
+          } else {
+            $existingTag = git tag -l $tag
+            if ([string]::IsNullOrWhiteSpace($existingTag)) {
+              "should_release=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+              Write-Host "New version detected ($tag) — will build & publish release automatically!"
+            } else {
+              "should_release=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+              Write-Host "Tag $tag already exists. Bump version in package.json to trigger a new release."
+            }
+          }
+
+      - name: Setup Node.js 24
+        if: steps.meta.outputs.should_release == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        if: steps.meta.outputs.should_release == 'true'
+        run: npm ci
+
+      - name: Run typecheck & automated tests (Vitest)
+        if: steps.meta.outputs.should_release == 'true'
+        run: |
+          npm run typecheck
+          npm test
+
+      - name: Build & Package Windows Portable .exe
+        if: steps.meta.outputs.should_release == 'true'
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npm run package:win
+
+      - name: Publish GitHub Release & Attach Portable .exe
+        if: steps.meta.outputs.should_release == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: HMW PDF Studio v${{ steps.meta.outputs.version }} (Windows x64)
+          generate_release_notes: true
+          make_latest: true
+          files: |
+            release/HMW-PDF-Studio-*-Portable.exe

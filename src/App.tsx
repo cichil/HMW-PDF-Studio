@@ -1,0 +1,735 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { PDFDocument } from '@cantoo/pdf-lib';
+import {
+  useDocumentStore,
+  type DocumentTabSession,
+} from '@/store/useDocumentStore';
+import {
+  loadPdfSourceFromBytes,
+  normalizeImageDataUrlToPngOrJpeg,
+  PdfPasswordRequiredError,
+} from '@/lib/pdfLoader';
+import { exportVirtualDocumentToPdfBytes } from '@/lib/pdfExporter';
+import type { MergePosition } from '@/types/pdf';
+import type { MenuActionType } from '@/types/electron';
+import { WelcomeScreen } from '@/components/WelcomeScreen';
+import { DocumentTabsBar } from '@/components/DocumentTabsBar';
+import { TopToolbar } from '@/components/TopToolbar';
+import { SidebarThumbnails } from '@/components/SidebarThumbnails';
+import { PdfViewport } from '@/components/PdfViewport';
+import { PropertiesPanel } from '@/components/PropertiesPanel';
+import { SignatureModal } from '@/components/SignatureModal';
+import { SplitExtractModal } from '@/components/SplitExtractModal';
+import { PageGridModal } from '@/components/PageGridModal';
+import { SearchBar } from '@/components/SearchBar';
+import { ExportWordOcrModal } from '@/components/ExportWordOcrModal';
+import { ProtectPdfModal } from '@/components/ProtectPdfModal';
+import { HistoryModal } from '@/components/HistoryModal';
+import {
+  PasswordPromptModal,
+  type PasswordPromptState,
+} from '@/components/PasswordPromptModal';
+
+function downloadBytesInBrowser(bytes: Uint8Array, fileName: string) {
+  const blob = new Blob([bytes.slice()], { type: 'application/pdf' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName.toLowerCase().endsWith('.pdf') ? fileName : `${fileName}.pdf`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+export const App: React.FC = () => {
+  const tabs = useDocumentStore((s) => s.tabs);
+  const pages = useDocumentStore((s) => s.pages);
+  const sources = useDocumentStore((s) => s.sources);
+  const documentName = useDocumentStore((s) => s.documentName);
+  const currentFilePath = useDocumentStore((s) => s.currentFilePath);
+  const isDirty = useDocumentStore((s) => s.isDirty);
+  const theme = useDocumentStore((s) => s.theme);
+  const sidebarOpen = useDocumentStore((s) => s.sidebarOpen);
+  const propertiesOpen = useDocumentStore((s) => s.propertiesOpen);
+  const flattenFormsOnSave = useDocumentStore((s) => s.flattenFormsOnSave);
+  const toastMessage = useDocumentStore((s) => s.toastMessage);
+  const clearToast = useDocumentStore((s) => s.clearToast);
+  const showToast = useDocumentStore((s) => s.showToast);
+
+  const openDocumentsInTabs = useDocumentStore((s) => s.openDocumentsInTabs);
+  const closeTab = useDocumentStore((s) => s.closeTab);
+  const mergeDocumentPages = useDocumentStore((s) => s.mergeDocumentPages);
+  const markSaved = useDocumentStore((s) => s.markSaved);
+  const setActivePage = useDocumentStore((s) => s.setActivePage);
+  const setActiveTool = useDocumentStore((s) => s.setActiveTool);
+  const setPendingStampImage = useDocumentStore((s) => s.setPendingStampImage);
+
+  const pageElementsRef = useRef<Map<string, HTMLDivElement>>(new Map());
+  const browserPdfInputRef = useRef<HTMLInputElement | null>(null);
+  const browserMergeInputRef = useRef<HTMLInputElement | null>(null);
+  const browserImageInputRef = useRef<HTMLInputElement | null>(null);
+  const pendingMergePositionRef = useRef<MergePosition>('end');
+
+  const [isDraggingFile, setIsDraggingFile] = useState(false);
+  const [passwordPrompt, setPasswordPrompt] = useState<PasswordPromptState | null>(null);
+
+  const askPasswordForFile = useCallback(
+    (fileName: string, incorrectAttempt: boolean): Promise<string | null> => {
+      return new Promise((resolve) => {
+        setPasswordPrompt({
+          fileName,
+          incorrectAttempt,
+          resolve: (value) => {
+            setPasswordPrompt(null);
+            resolve(value);
+          },
+        });
+      });
+    },
+    []
+  );
+
+  const loadPdfWithPasswordPrompt = useCallback(
+    async (params: { fileName: string; filePath?: string; bytes: Uint8Array }) => {
+      let attemptPassword: string | undefined;
+      let hadWrongAttempt = false;
+
+      while (true) {
+        try {
+          return await loadPdfSourceFromBytes({
+            ...params,
+            password: attemptPassword,
+          });
+        } catch (err) {
+          if (err instanceof PdfPasswordRequiredError) {
+            const entered = await askPasswordForFile(
+              params.fileName,
+              hadWrongAttempt || err.reason === 'incorrect-password'
+            );
+            if (entered === null) {
+              return null;
+            }
+            attemptPassword = entered;
+            hadWrongAttempt = true;
+            continue;
+          }
+          throw err;
+        }
+      }
+    },
+    [askPasswordForFile]
+  );
+
+  const registerPageElement = useCallback((pageId: string, el: HTMLDivElement | null) => {
+    if (el) {
+      pageElementsRef.current.set(pageId, el);
+    } else {
+      pageElementsRef.current.delete(pageId);
+    }
+  }, []);
+
+  const scrollToPageId = useCallback((pageId: string) => {
+    const el = pageElementsRef.current.get(pageId);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, []);
+
+  const handleJumpToPageId = useCallback(
+    (pageId: string, multiMode: 'single' | 'toggle' | 'range' = 'single') => {
+      setActivePage(pageId, multiMode);
+      if (multiMode === 'single') {
+        scrollToPageId(pageId);
+      }
+    },
+    [setActivePage, scrollToPageId]
+  );
+
+  const handleJumpToPageIndex = useCallback(
+    (zeroBasedIdx: number) => {
+      const target = useDocumentStore.getState().pages[zeroBasedIdx];
+      if (target) {
+        setActivePage(target.id, 'single');
+        scrollToPageId(target.id);
+      }
+    },
+    [setActivePage, scrollToPageId]
+  );
+
+  // Sinkronisasi atribut tema HTML
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+  }, [theme]);
+
+  // Sinkronisasi judul jendela & status dirty lintas seluruh tab ke Electron
+  useEffect(() => {
+    const anyTabDirty = isDirty || tabs.some((t) => t.isDirty);
+    const tabSuffix = tabs.length > 1 ? ` [${tabs.length} Tab]` : '';
+    const title = documentName
+      ? `${isDirty ? '● ' : ''}${documentName}${tabSuffix} — HMW PDF Studio (HMW Studios)`
+      : 'HMW PDF Studio — HMW Studios';
+    document.title = title;
+    void window.electronAPI?.setDocumentDirty(anyTabDirty, title);
+  }, [isDirty, documentName, tabs]);
+
+  // Auto-dismiss toast
+  useEffect(() => {
+    if (!toastMessage) return;
+    const t = setTimeout(() => clearToast(), 3600);
+    return () => clearTimeout(t);
+  }, [toastMessage, clearToast]);
+
+  // Buka PDF dari argumen startup CLI jika ada
+  useEffect(() => {
+    if (!window.electronAPI) return;
+    window.electronAPI.getStartupPdf().then(async (payload) => {
+      if (!payload) return;
+      try {
+        const loaded = await loadPdfWithPasswordPrompt(payload);
+        if (loaded) openDocumentsInTabs([loaded]);
+      } catch {
+        showToast('Gagal membuka file PDF dari argumen startup.', 'error');
+      }
+    });
+  }, [loadPdfWithPasswordPrompt, openDocumentsInTabs, showToast]);
+
+  const handleRequestCloseTab = useCallback(
+    (tab: DocumentTabSession) => {
+      const latestIsDirty =
+        tab.id === useDocumentStore.getState().activeTabId
+          ? useDocumentStore.getState().isDirty
+          : tab.isDirty;
+
+      if (latestIsDirty) {
+        const ok = window.confirm(
+          `Tab "${tab.documentName}" memiliki perubahan yang belum disimpan.\nTutup tab ini tanpa menyimpan?`
+        );
+        if (!ok) return;
+      }
+      closeTab(tab.id);
+    },
+    [closeTab]
+  );
+
+  const handleOpenPdf = useCallback(async () => {
+    try {
+      if (window.electronAPI) {
+        const files = await window.electronAPI.openPdfDialog({
+          multi: true,
+          title: 'Buka Satu atau Beberapa Dokumen PDF',
+        });
+        if (files.length === 0) return;
+        const loadedBatch = [];
+        for (const f of files) {
+          const item = await loadPdfWithPasswordPrompt(f);
+          if (item) loadedBatch.push(item);
+        }
+        if (loadedBatch.length === 0) return;
+        openDocumentsInTabs(loadedBatch);
+        showToast(
+          loadedBatch.length === 1
+            ? `Membuka ${loadedBatch[0].source.fileName} (${loadedBatch[0].pages.length} halaman)`
+            : `Membuka ${loadedBatch.length} dokumen PDF di tab terpisah`,
+          'info'
+        );
+      } else {
+        browserPdfInputRef.current?.click();
+      }
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Gagal membaca dokumen PDF.',
+        'error'
+      );
+    }
+  }, [loadPdfWithPasswordPrompt, openDocumentsInTabs, showToast]);
+
+  const handleOpenRecentPath = useCallback(
+    async (filePath: string) => {
+      if (!window.electronAPI) return;
+      try {
+        const payload = await window.electronAPI.readPdfByPath(filePath);
+        if (!payload) {
+          showToast('File tidak ditemukan lagi di disk.', 'error');
+          return;
+        }
+        const loaded = await loadPdfWithPasswordPrompt(payload);
+        if (loaded) openDocumentsInTabs([loaded]);
+      } catch {
+        showToast('Gagal membuka dokumen PDF.', 'error');
+      }
+    },
+    [loadPdfWithPasswordPrompt, openDocumentsInTabs, showToast]
+  );
+
+  const handleMergePdf = useCallback(
+    async (position: MergePosition = 'end') => {
+      try {
+        pendingMergePositionRef.current = position;
+        if (window.electronAPI) {
+          const files = await window.electronAPI.openPdfDialog({
+            multi: true,
+            title: 'Pilih Satu atau Beberapa PDF untuk Digabungkan (Merge)',
+          });
+          if (files.length === 0) return;
+          const loadedBatch = [];
+          let addedCount = 0;
+          for (const f of files) {
+            const res = await loadPdfWithPasswordPrompt(f);
+            if (res) {
+              loadedBatch.push(res);
+              addedCount += res.pages.length;
+            }
+          }
+          if (loadedBatch.length === 0) return;
+          mergeDocumentPages(loadedBatch, position);
+          showToast(
+            `Berhasil menggabungkan ${loadedBatch.length} file PDF (+${addedCount} halaman).`,
+            'success'
+          );
+        } else {
+          browserMergeInputRef.current?.click();
+        }
+      } catch (err) {
+        showToast(
+          err instanceof Error ? err.message : 'Gagal menggabungkan file PDF.',
+          'error'
+        );
+      }
+    },
+    [loadPdfWithPasswordPrompt, mergeDocumentPages, showToast]
+  );
+
+  const handleCreateBlankPdf = useCallback(async () => {
+    const doc = await PDFDocument.create();
+    doc.addPage([595.28, 841.89]); // Ukuran A4 standar dalam points
+    const bytes = await doc.save();
+    const nextNum = useDocumentStore.getState().tabs.length + 1;
+    const loaded = await loadPdfSourceFromBytes({
+      fileName: `Dokumen-Baru-${nextNum}.pdf`,
+      bytes,
+    });
+    openDocumentsInTabs([loaded]);
+    showToast('Tab dokumen A4 kosong siap diedit.', 'info');
+  }, [openDocumentsInTabs, showToast]);
+
+  const handleInsertImage = useCallback(async () => {
+    try {
+      if (window.electronAPI) {
+        const img = await window.electronAPI.openImageDialog();
+        if (!img) return;
+        const normalized = await normalizeImageDataUrlToPngOrJpeg(img.dataUrl, img.mimeType);
+        setPendingStampImage({
+          dataUrl: normalized.dataUrl,
+          mimeType: normalized.mimeType,
+          aspectRatio: normalized.aspectRatio,
+          isSignature: false,
+        });
+        setActiveTool('image');
+      } else {
+        browserImageInputRef.current?.click();
+      }
+    } catch {
+      showToast('Gagal memuat gambar.', 'error');
+    }
+  }, [setPendingStampImage, setActiveTool, showToast]);
+
+  const handleSavePdf = useCallback(
+    async (forceSaveAs: boolean) => {
+      const state = useDocumentStore.getState();
+      if (state.pages.length === 0) return;
+
+      try {
+        const exportedBytes = await exportVirtualDocumentToPdfBytes(
+          state.pages,
+          state.sources,
+          {
+            flattenForms: state.flattenFormsOnSave,
+            security: state.securityConfig,
+          }
+        );
+
+        if (window.electronAPI) {
+          const res = await window.electronAPI.savePdfFile({
+            bytes: exportedBytes,
+            defaultPath: state.currentFilePath || state.documentName || 'Dokumen-Edit.pdf',
+            forceDialog: forceSaveAs || !state.currentFilePath,
+          });
+          if (!res.saved) return;
+          markSaved(res.filePath, res.fileName);
+          showToast(`Dokumen berhasil disimpan ke ${res.fileName}`, 'success');
+        } else {
+          const outName = state.documentName || 'Dokumen-Edit.pdf';
+          downloadBytesInBrowser(exportedBytes, outName);
+          markSaved(undefined, outName);
+          showToast(`Berhasil mengunduh ${outName}`, 'success');
+        }
+      } catch (err) {
+        showToast(
+          err instanceof Error ? err.message : 'Gagal menyimpan dokumen PDF.',
+          'error'
+        );
+      }
+    },
+    [markSaved, showToast]
+  );
+
+  // Listener Menu Native Electron
+  useEffect(() => {
+    if (!window.electronAPI) return;
+    const unsubscribe = window.electronAPI.onMenuAction((action: MenuActionType) => {
+      const s = useDocumentStore.getState();
+      const targetIds =
+        s.selectedPageIds.length > 0
+          ? s.selectedPageIds
+          : s.activePageId
+            ? [s.activePageId]
+            : [];
+
+      switch (action) {
+        case 'open':
+          void handleOpenPdf();
+          break;
+        case 'open-history':
+          s.setHistoryModalOpen(true);
+          break;
+        case 'new-blank':
+          void handleCreateBlankPdf();
+          break;
+        case 'close-tab': {
+          const activeTab = s.tabs.find((t) => t.id === s.activeTabId);
+          if (activeTab) handleRequestCloseTab(activeTab);
+          break;
+        }
+        case 'next-tab':
+          s.stepTab(1);
+          break;
+        case 'prev-tab':
+          s.stepTab(-1);
+          break;
+        case 'merge':
+          void handleMergePdf('after-active');
+          break;
+        case 'save':
+          void handleSavePdf(false);
+          break;
+        case 'save-as':
+          void handleSavePdf(true);
+          break;
+        case 'protect-pdf':
+          if (s.pages.length > 0) s.setProtectModalOpen(true);
+          break;
+        case 'export-word':
+          if (s.pages.length > 0) s.setWordOcrModalOpen(true);
+          break;
+        case 'split':
+          if (s.pages.length > 0) s.setSplitModalOpen(true);
+          break;
+        case 'undo':
+          s.undo();
+          break;
+        case 'redo':
+          s.redo();
+          break;
+        case 'zoom-in':
+          s.zoomIn();
+          break;
+        case 'zoom-out':
+          s.zoomOut();
+          break;
+        case 'zoom-fit-width':
+          s.setFitMode('fit-width');
+          break;
+        case 'zoom-fit-page':
+          s.setFitMode('fit-page');
+          break;
+        case 'rotate-left':
+          s.rotatePages(targetIds, -90);
+          break;
+        case 'rotate-right':
+          s.rotatePages(targetIds, 90);
+          break;
+        case 'delete-page':
+          s.deletePages(targetIds);
+          break;
+        case 'grid-view':
+          if (s.pages.length > 0) s.setGridModalOpen(!s.gridModalOpen);
+          break;
+        case 'find':
+          if (s.pages.length > 0) s.setSearchOpen(true);
+          break;
+        case 'toggle-theme':
+          s.toggleTheme();
+          break;
+      }
+    });
+    return unsubscribe;
+  }, [handleOpenPdf, handleCreateBlankPdf, handleRequestCloseTab, handleMergePdf, handleSavePdf]);
+
+  // Keyboard Shortcuts (Delete anotasi, Escape, serta fallback browser non-Electron)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName?.toLowerCase();
+      const isTyping = tag === 'input' || tag === 'textarea' || tag === 'select';
+      const s = useDocumentStore.getState();
+
+      if (e.key === 'Escape') {
+        if (s.pendingStampImage) {
+          s.setPendingStampImage(null);
+          s.setActiveTool('select');
+        } else if (s.selectedAnnotationId) {
+          s.setSelectedAnnotation(null);
+        } else if (s.searchOpen) {
+          s.setSearchOpen(false);
+        } else if (s.activeTool !== 'select') {
+          s.setActiveTool('select');
+        }
+        return;
+      }
+
+      if (!isTyping && (e.key === 'Delete' || e.key === 'Backspace')) {
+        if (s.selectedAnnotationId && s.activePageId) {
+          e.preventDefault();
+          s.deleteAnnotation(s.activePageId, s.selectedAnnotationId);
+          return;
+        }
+      }
+
+      // Di luar Electron (mode web browser), jalankan shortcut Ctrl secara langsung
+      if (!window.electronAPI && (e.ctrlKey || e.metaKey)) {
+        const k = e.key.toLowerCase();
+        if (k === 'o') {
+          e.preventDefault();
+          void handleOpenPdf();
+        } else if (k === 'm') {
+          e.preventDefault();
+          void handleMergePdf('after-active');
+        } else if (k === 's') {
+          e.preventDefault();
+          void handleSavePdf(e.shiftKey);
+        } else if (k === 'z' && !isTyping) {
+          e.preventDefault();
+          s.undo();
+        } else if (k === 'y' && !isTyping) {
+          e.preventDefault();
+          s.redo();
+        } else if (k === 'f') {
+          e.preventDefault();
+          if (s.pages.length > 0) s.setSearchOpen(true);
+        } else if (k === 'h') {
+          e.preventDefault();
+          s.setHistoryModalOpen(true);
+        }
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleOpenPdf, handleMergePdf, handleSavePdf]);
+
+  // Drag & Drop File PDF / Gambar langsung ke Window Aplikasi
+  const handleDropFiles = async (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDraggingFile(false);
+    const fileList = Array.from(e.dataTransfer.files);
+    if (fileList.length === 0) return;
+
+    const pdfFiles = fileList.filter(
+      (f) => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf')
+    );
+    const imageFiles = fileList.filter((f) => f.type.startsWith('image/'));
+
+    try {
+      if (pdfFiles.length > 0) {
+        const loadedBatch = [];
+        for (const f of pdfFiles) {
+          const diskPath = window.electronAPI?.getPathForDroppedFile(f) || undefined;
+          const ab = await f.arrayBuffer();
+          const res = await loadPdfWithPasswordPrompt({
+            fileName: f.name,
+            filePath: diskPath,
+            bytes: new Uint8Array(ab),
+          });
+          if (res) loadedBatch.push(res);
+        }
+        if (loadedBatch.length === 0) return;
+
+        openDocumentsInTabs(loadedBatch);
+        showToast(
+          loadedBatch.length === 1
+            ? `Membuka ${loadedBatch[0].source.fileName} di tab baru`
+            : `Membuka ${loadedBatch.length} dokumen PDF di tab terpisah`,
+          'info'
+        );
+        return;
+      }
+
+      if (imageFiles.length > 0 && useDocumentStore.getState().pages.length > 0) {
+        const imgFile = imageFiles[0];
+        const reader = new FileReader();
+        reader.onload = async () => {
+          if (typeof reader.result !== 'string') return;
+          const norm = await normalizeImageDataUrlToPngOrJpeg(reader.result, imgFile.type);
+          setPendingStampImage({
+            dataUrl: norm.dataUrl,
+            mimeType: norm.mimeType,
+            aspectRatio: norm.aspectRatio,
+            isSignature: false,
+          });
+          setActiveTool('image');
+        };
+        reader.readAsDataURL(imgFile);
+      }
+    } catch {
+      showToast('Gagal memuat file yang dijatuhkan.', 'error');
+    }
+  };
+
+  return (
+    <div
+      className="app-shell"
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes('Files')) {
+          e.preventDefault();
+          setIsDraggingFile(true);
+        }
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target) {
+          setIsDraggingFile(false);
+        }
+      }}
+      onDrop={handleDropFiles}
+    >
+      {/* Hidden Browser Fallback Inputs */}
+      <input
+        ref={browserPdfInputRef}
+        type="file"
+        accept="application/pdf"
+        multiple
+        style={{ display: 'none' }}
+        onChange={async (e) => {
+          const files = Array.from(e.target.files ?? []);
+          e.target.value = '';
+          if (files.length === 0) return;
+          const batch = [];
+          for (const f of files) {
+            const ab = await f.arrayBuffer();
+            const item = await loadPdfWithPasswordPrompt({
+              fileName: f.name,
+              bytes: new Uint8Array(ab),
+            });
+            if (item) batch.push(item);
+          }
+          if (batch.length > 0) openDocumentsInTabs(batch);
+        }}
+      />
+
+      <input
+        ref={browserMergeInputRef}
+        type="file"
+        accept="application/pdf"
+        multiple
+        style={{ display: 'none' }}
+        onChange={async (e) => {
+          const files = Array.from(e.target.files ?? []);
+          e.target.value = '';
+          if (files.length === 0) return;
+          const batch = [];
+          for (const f of files) {
+            const ab = await f.arrayBuffer();
+            const item = await loadPdfWithPasswordPrompt({
+              fileName: f.name,
+              bytes: new Uint8Array(ab),
+            });
+            if (item) batch.push(item);
+          }
+          if (batch.length > 0) {
+            mergeDocumentPages(batch, pendingMergePositionRef.current);
+          }
+        }}
+      />
+
+      <input
+        ref={browserImageInputRef}
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        style={{ display: 'none' }}
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = async () => {
+            if (typeof reader.result !== 'string') return;
+            const norm = await normalizeImageDataUrlToPngOrJpeg(reader.result, file.type);
+            setPendingStampImage({
+              dataUrl: norm.dataUrl,
+              mimeType: norm.mimeType,
+              aspectRatio: norm.aspectRatio,
+              isSignature: false,
+            });
+            setActiveTool('image');
+          };
+          reader.readAsDataURL(file);
+        }}
+      />
+
+      {pages.length === 0 ? (
+        <WelcomeScreen
+          onOpenPdf={handleOpenPdf}
+          onMergeMultiplePdfs={() => handleMergePdf('end')}
+          onCreateBlankPdf={handleCreateBlankPdf}
+          onOpenRecentPath={handleOpenRecentPath}
+        />
+      ) : (
+        <>
+          <DocumentTabsBar
+            onOpenMorePdfs={handleOpenPdf}
+            onCreateBlankTab={handleCreateBlankPdf}
+            onRequestCloseTab={handleRequestCloseTab}
+          />
+
+          <TopToolbar
+            onOpenPdf={handleOpenPdf}
+            onMergePdf={handleMergePdf}
+            onSavePdf={handleSavePdf}
+            onInsertImage={handleInsertImage}
+            onJumpToPageIndex={handleJumpToPageIndex}
+          />
+
+          <div className="workspace-body">
+            {sidebarOpen && (
+              <SidebarThumbnails
+                onJumpToPageId={handleJumpToPageId}
+                onMergePdf={handleMergePdf}
+              />
+            )}
+
+            <PdfViewport registerPageElement={registerPageElement} />
+
+            {propertiesOpen && <PropertiesPanel onMergePdf={handleMergePdf} />}
+
+            <SearchBar onScrollToPageId={scrollToPageId} />
+          </div>
+        </>
+      )}
+
+      <SignatureModal />
+      <SplitExtractModal />
+      <PageGridModal onMergePdf={handleMergePdf} />
+      <ExportWordOcrModal />
+      <ProtectPdfModal onSaveNow={handleSavePdf} />
+      <HistoryModal onOpenRecentPath={handleOpenRecentPath} />
+      <PasswordPromptModal promptState={passwordPrompt} />
+
+      {isDraggingFile && (
+        <div className="drop-overlay">
+          Lepaskan File PDF untuk Membuka di Tab Baru
+        </div>
+      )}
+
+      {toastMessage && (
+        <div className={`toast-banner ${toastMessage.kind}`}>{toastMessage.text}</div>
+      )}
+    </div>
+  );
+};

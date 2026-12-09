@@ -1,0 +1,1081 @@
+import { create } from 'zustand';
+import type {
+  LoadedSourcePdf,
+  MergePosition,
+  PageAnnotation,
+  PdfSecurityConfig,
+  RotationAngle,
+  SearchMatch,
+  ToolMode,
+  ToolStyleSettings,
+  VirtualPage,
+} from '@/types/pdf';
+import { normalizeRotation, rotateAnnotationWithPage } from '@/lib/coordinates';
+import { releasePdfSourceCache } from '@/lib/pdfLoader';
+
+export interface HistorySnapshot {
+  pages: VirtualPage[];
+  activePageId: string | null;
+  selectedPageIds: string[];
+  actionLabel: string;
+  timestamp: number;
+}
+
+export interface DocumentTabSession {
+  id: string;
+  documentName: string;
+  currentFilePath?: string;
+  isDirty: boolean;
+  sources: Map<string, LoadedSourcePdf>;
+  pages: VirtualPage[];
+  past: HistorySnapshot[];
+  future: HistorySnapshot[];
+  currentActionLabel: string;
+  currentActionTimestamp: number;
+  activePageId: string | null;
+  selectedPageIds: string[];
+  selectedAnnotationId: string | null;
+  zoom: number;
+  fitMode: 'custom' | 'fit-width' | 'fit-page';
+  securityConfig: PdfSecurityConfig;
+}
+
+export function createDefaultSecurityConfig(openPassword?: string): PdfSecurityConfig {
+  const hasPass = Boolean(openPassword && openPassword.length > 0);
+  return {
+    enabled: hasPass,
+    userPassword: openPassword ?? '',
+    ownerPassword: openPassword ?? '',
+    algorithm: 'AES-256',
+    allowPrinting: 'highResolution',
+    allowCopying: true,
+    allowModifying: true,
+    allowAnnotatingAndForms: true,
+  };
+}
+
+const MAX_HISTORY = 40;
+const SAVED_SIGNATURES_KEY = 'hmw_pdf_studio_signatures_v1';
+const THEME_STORAGE_KEY = 'hmw_pdf_studio_theme_v2';
+
+function clonePages(pages: VirtualPage[]): VirtualPage[] {
+  return pages.map((p) => ({
+    ...p,
+    annotations: p.annotations.map((a) =>
+      a.type === 'draw' ? { ...a, points: a.points.map((pt) => ({ ...pt })) } : { ...a }
+    ),
+    formValues: { ...p.formValues },
+  }));
+}
+
+function loadSavedSignatures(): string[] {
+  try {
+    const raw = localStorage.getItem(SAVED_SIGNATURES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x) => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function loadInitialTheme(): 'dark' | 'light' {
+  try {
+    const saved = localStorage.getItem(THEME_STORAGE_KEY);
+    if (saved === 'light' || saved === 'dark') return saved;
+  } catch {
+    // Abaikan jika localStorage tidak tersedia
+  }
+  return 'light';
+}
+
+export interface DocumentStoreState {
+  // Multi-tab state
+  tabs: DocumentTabSession[];
+  activeTabId: string | null;
+
+  // Active tab mirrored fields (kompatibel penuh dengan seluruh komponen editor)
+  sources: Map<string, LoadedSourcePdf>;
+  pages: VirtualPage[];
+  documentName: string;
+  currentFilePath?: string;
+  isDirty: boolean;
+
+  past: HistorySnapshot[];
+  future: HistorySnapshot[];
+  currentActionLabel: string;
+  currentActionTimestamp: number;
+
+  activePageId: string | null;
+  selectedPageIds: string[];
+  selectedAnnotationId: string | null;
+  securityConfig: PdfSecurityConfig;
+
+  activeTool: ToolMode;
+  toolStyles: ToolStyleSettings;
+  pendingStampImage: {
+    dataUrl: string;
+    mimeType: 'image/png' | 'image/jpeg';
+    aspectRatio: number;
+    isSignature?: boolean;
+  } | null;
+
+  zoom: number;
+  fitMode: 'custom' | 'fit-width' | 'fit-page';
+  theme: 'dark' | 'light';
+  nightPageFilter: boolean;
+  sidebarOpen: boolean;
+  propertiesOpen: boolean;
+  flattenFormsOnSave: boolean;
+
+  searchOpen: boolean;
+  searchQuery: string;
+  searchMatches: SearchMatch[];
+  activeSearchIndex: number;
+
+  signatureModalOpen: boolean;
+  splitModalOpen: boolean;
+  gridModalOpen: boolean;
+  wordOcrModalOpen: boolean;
+  protectModalOpen: boolean;
+  historyModalOpen: boolean;
+  savedSignatures: string[];
+
+  toastMessage: { text: string; kind: 'info' | 'success' | 'error' } | null;
+
+  // Actions
+  showToast: (text: string, kind?: 'info' | 'success' | 'error') => void;
+  clearToast: () => void;
+
+  openDocumentsInTabs: (
+    docs: Array<{ source: LoadedSourcePdf; pages: VirtualPage[] }>
+  ) => void;
+  openNewDocument: (source: LoadedSourcePdf, pages: VirtualPage[]) => void;
+  switchTab: (tabId: string) => void;
+  stepTab: (delta: 1 | -1) => void;
+  closeTab: (tabId: string) => void;
+
+  mergeDocumentPages: (
+    newSources: Array<{ source: LoadedSourcePdf; pages: VirtualPage[] }>,
+    position?: MergePosition
+  ) => void;
+  closeDocument: () => void;
+  markSaved: (filePath?: string, fileName?: string) => void;
+
+  setActivePage: (pageId: string, multiMode?: 'single' | 'toggle' | 'range') => void;
+  selectAllPages: () => void;
+
+  rotatePages: (pageIds: string[], delta: 90 | -90) => void;
+  rotateAllPages: (delta: 90 | -90) => void;
+  deletePages: (pageIds: string[]) => boolean;
+  reorderPages: (activeId: string, overId: string) => void;
+  duplicatePage: (pageId: string) => void;
+
+  addAnnotation: (pageId: string, annotation: PageAnnotation) => void;
+  updateAnnotation: (
+    pageId: string,
+    annotationId: string,
+    updater: (prev: PageAnnotation) => PageAnnotation,
+    recordHistory?: boolean
+  ) => void;
+  commitHistoryCheckpoint: () => void;
+  deleteAnnotation: (pageId: string, annotationId: string) => void;
+  setSelectedAnnotation: (annotationId: string | null) => void;
+
+  setFormFieldValue: (pageId: string, fieldName: string, value: string | boolean) => void;
+
+  undo: () => void;
+  redo: () => void;
+  jumpToTimelineStep: (stepIndex: number) => void;
+
+  setActiveTool: (tool: ToolMode) => void;
+  updateToolStyles: (patch: Partial<ToolStyleSettings>) => void;
+  setPendingStampImage: (stamp: DocumentStoreState['pendingStampImage']) => void;
+
+  setZoom: (zoom: number) => void;
+  zoomIn: () => void;
+  zoomOut: () => void;
+  setFitMode: (mode: 'custom' | 'fit-width' | 'fit-page', computedZoom?: number) => void;
+
+  toggleTheme: () => void;
+  toggleNightPageFilter: () => void;
+  toggleSidebar: () => void;
+  toggleProperties: () => void;
+  setFlattenFormsOnSave: (flatten: boolean) => void;
+
+  setSearchOpen: (open: boolean) => void;
+  setSearchResults: (query: string, matches: SearchMatch[]) => void;
+  setActiveSearchIndex: (index: number) => string | null;
+  stepSearchMatch: (delta: 1 | -1) => string | null;
+
+  setSignatureModalOpen: (open: boolean) => void;
+  setSplitModalOpen: (open: boolean) => void;
+  setGridModalOpen: (open: boolean) => void;
+  setWordOcrModalOpen: (open: boolean) => void;
+  setProtectModalOpen: (open: boolean) => void;
+  setHistoryModalOpen: (open: boolean) => void;
+  setSecurityConfig: (config: PdfSecurityConfig) => void;
+  addSavedSignature: (dataUrl: string) => void;
+  removeSavedSignature: (dataUrl: string) => void;
+}
+
+function syncActiveFieldsIntoTabs(
+  tabs: DocumentTabSession[],
+  activeTabId: string | null,
+  patch: Partial<DocumentTabSession>
+): DocumentTabSession[] {
+  if (!activeTabId) return tabs;
+  return tabs.map((t) => (t.id === activeTabId ? { ...t, ...patch } : t));
+}
+
+function extractCurrentTabSnapshot(state: DocumentStoreState): Partial<DocumentTabSession> {
+  return {
+    documentName: state.documentName,
+    currentFilePath: state.currentFilePath,
+    isDirty: state.isDirty,
+    sources: state.sources,
+    pages: state.pages,
+    past: state.past,
+    future: state.future,
+    currentActionLabel: state.currentActionLabel,
+    currentActionTimestamp: state.currentActionTimestamp,
+    activePageId: state.activePageId,
+    selectedPageIds: state.selectedPageIds,
+    selectedAnnotationId: state.selectedAnnotationId,
+    zoom: state.zoom,
+    fitMode: state.fitMode,
+    securityConfig: state.securityConfig,
+  };
+}
+
+function tabToTopLevelFields(tab: DocumentTabSession) {
+  return {
+    activeTabId: tab.id,
+    sources: tab.sources,
+    pages: tab.pages,
+    documentName: tab.documentName,
+    currentFilePath: tab.currentFilePath,
+    isDirty: tab.isDirty,
+    past: tab.past,
+    future: tab.future,
+    currentActionLabel: tab.currentActionLabel,
+    currentActionTimestamp: tab.currentActionTimestamp,
+    activePageId: tab.activePageId,
+    selectedPageIds: tab.selectedPageIds,
+    selectedAnnotationId: tab.selectedAnnotationId,
+    zoom: tab.zoom,
+    fitMode: tab.fitMode,
+    securityConfig: tab.securityConfig,
+  };
+}
+
+export const useDocumentStore = create<DocumentStoreState>((set, get) => {
+  const pushSnapshot = (): HistorySnapshot => {
+    const s = get();
+    return {
+      pages: clonePages(s.pages),
+      activePageId: s.activePageId,
+      selectedPageIds: [...s.selectedPageIds],
+      actionLabel: s.currentActionLabel || 'Kondisi Awal Dokumen',
+      timestamp: s.currentActionTimestamp || Date.now(),
+    };
+  };
+
+  // Helper agar setiap perubahan pada tab aktif juga langsung terpantul di state.tabs
+  const setActiveTabMutation = (patch: Partial<DocumentStoreState>) => {
+    set((s) => {
+      const merged = { ...s, ...patch } as DocumentStoreState;
+      const updatedTabs = syncActiveFieldsIntoTabs(
+        s.tabs,
+        s.activeTabId,
+        extractCurrentTabSnapshot(merged)
+      );
+      return {
+        ...patch,
+        tabs: updatedTabs,
+      };
+    });
+  };
+
+  return {
+    tabs: [],
+    activeTabId: null,
+
+    sources: new Map(),
+    pages: [],
+    documentName: '',
+    currentFilePath: undefined,
+    isDirty: false,
+
+    past: [],
+    future: [],
+    currentActionLabel: 'Kondisi Awal Dokumen',
+    currentActionTimestamp: Date.now(),
+
+    activePageId: null,
+    selectedPageIds: [],
+    selectedAnnotationId: null,
+    securityConfig: createDefaultSecurityConfig(),
+
+    activeTool: 'select',
+    toolStyles: {
+      textColor: '#111827',
+      textBgColor: 'transparent',
+      fontSizePt: 14,
+      fontFamily: 'Helvetica',
+      bold: false,
+      italic: false,
+      whiteoutColor: '#ffffff',
+      highlightColor: '#fde047',
+      highlightOpacity: 0.38,
+      drawColor: '#dc2626',
+      drawStrokeWidthPt: 2.5,
+    },
+    pendingStampImage: null,
+
+    zoom: 1.15,
+    fitMode: 'fit-width',
+    theme: loadInitialTheme(),
+    nightPageFilter: false,
+    sidebarOpen: true,
+    propertiesOpen: true,
+    flattenFormsOnSave: false,
+
+    searchOpen: false,
+    searchQuery: '',
+    searchMatches: [],
+    activeSearchIndex: 0,
+
+    signatureModalOpen: false,
+    splitModalOpen: false,
+    gridModalOpen: false,
+    wordOcrModalOpen: false,
+    protectModalOpen: false,
+    historyModalOpen: false,
+    savedSignatures: loadSavedSignatures(),
+
+    toastMessage: null,
+
+    showToast: (text, kind = 'info') => {
+      set({ toastMessage: { text, kind } });
+    },
+    clearToast: () => set({ toastMessage: null }),
+
+    openDocumentsInTabs: (docs) => {
+      if (docs.length === 0) return;
+      const state = get();
+
+      // Simpan snapshot tab aktif saat ini terlebih dahulu
+      let nextTabs = syncActiveFieldsIntoTabs(
+        state.tabs,
+        state.activeTabId,
+        extractCurrentTabSnapshot(state)
+      );
+
+      let targetTabToFocus: DocumentTabSession | null = null;
+
+      for (const item of docs) {
+        // Jika file dengan filePath sama persis sudah terbuka dan belum diedit, fokuskan tab tersebut?
+        // Namun jika user memang sengaja membuka lagi atau tanpa filePath (dokumen kosong), buat tab baru
+        const existingSamePath =
+          item.source.filePath &&
+          nextTabs.find(
+            (t) =>
+              t.currentFilePath &&
+              t.currentFilePath.toLowerCase() === item.source.filePath!.toLowerCase()
+          );
+
+        if (existingSamePath) {
+          // Bebaskan source duplikat baru karena kita fokus ke tab yang sudah ada
+          releasePdfSourceCache(item.source.id);
+          targetTabToFocus = existingSamePath;
+          continue;
+        }
+
+        const srcMap = new Map<string, LoadedSourcePdf>();
+        srcMap.set(item.source.id, item.source);
+        const firstPageId = item.pages[0]?.id ?? null;
+
+        const newTab: DocumentTabSession = {
+          id: `tab_${crypto.randomUUID()}`,
+          documentName: item.source.fileName,
+          currentFilePath: item.source.filePath,
+          isDirty: false,
+          sources: srcMap,
+          pages: item.pages,
+          past: [],
+          future: [],
+          currentActionLabel: 'Buka Dokumen',
+          currentActionTimestamp: Date.now(),
+          activePageId: firstPageId,
+          selectedPageIds: firstPageId ? [firstPageId] : [],
+          selectedAnnotationId: null,
+          zoom: 1.15,
+          fitMode: 'fit-width',
+          securityConfig: createDefaultSecurityConfig(item.source.openPassword),
+        };
+
+        nextTabs = [...nextTabs, newTab];
+        targetTabToFocus = newTab;
+      }
+
+      if (!targetTabToFocus) return;
+
+      set({
+        tabs: nextTabs,
+        ...tabToTopLevelFields(targetTabToFocus),
+        activeTool: 'select',
+        pendingStampImage: null,
+        searchMatches: [],
+        searchQuery: '',
+      });
+    },
+
+    openNewDocument: (source, pages) => {
+      get().openDocumentsInTabs([{ source, pages }]);
+    },
+
+    switchTab: (tabId) => {
+      const state = get();
+      if (state.activeTabId === tabId) return;
+      const syncedTabs = syncActiveFieldsIntoTabs(
+        state.tabs,
+        state.activeTabId,
+        extractCurrentTabSnapshot(state)
+      );
+      const target = syncedTabs.find((t) => t.id === tabId);
+      if (!target) return;
+
+      set({
+        tabs: syncedTabs,
+        ...tabToTopLevelFields(target),
+        pendingStampImage: null,
+        searchMatches: [],
+        searchQuery: '',
+      });
+    },
+
+    stepTab: (delta) => {
+      const state = get();
+      if (state.tabs.length <= 1 || !state.activeTabId) return;
+      const idx = state.tabs.findIndex((t) => t.id === state.activeTabId);
+      if (idx < 0) return;
+      const nextIdx = (idx + delta + state.tabs.length) % state.tabs.length;
+      state.switchTab(state.tabs[nextIdx].id);
+    },
+
+    closeTab: (tabId) => {
+      const state = get();
+      const syncedTabs = syncActiveFieldsIntoTabs(
+        state.tabs,
+        state.activeTabId,
+        extractCurrentTabSnapshot(state)
+      );
+      const closingIdx = syncedTabs.findIndex((t) => t.id === tabId);
+      if (closingIdx < 0) return;
+
+      const closingTab = syncedTabs[closingIdx];
+      const remainingTabs = syncedTabs.filter((t) => t.id !== tabId);
+
+      // Bebaskan cache PDF.js hanya untuk sourceDocId yang tidak dipakai tab lain
+      const stillUsedSourceIds = new Set<string>();
+      for (const t of remainingTabs) {
+        for (const sid of t.sources.keys()) {
+          stillUsedSourceIds.add(sid);
+        }
+      }
+      for (const sid of closingTab.sources.keys()) {
+        if (!stillUsedSourceIds.has(sid)) {
+          releasePdfSourceCache(sid);
+        }
+      }
+
+      if (remainingTabs.length === 0) {
+        set({
+          tabs: [],
+          activeTabId: null,
+          sources: new Map(),
+          pages: [],
+          documentName: '',
+          currentFilePath: undefined,
+          isDirty: false,
+          past: [],
+          future: [],
+          currentActionLabel: 'Kondisi Awal Dokumen',
+          currentActionTimestamp: Date.now(),
+          activePageId: null,
+          selectedPageIds: [],
+          selectedAnnotationId: null,
+          securityConfig: createDefaultSecurityConfig(),
+          pendingStampImage: null,
+          searchMatches: [],
+          searchQuery: '',
+        });
+        return;
+      }
+
+      // Jika tab yang ditutup bukan tab aktif, pertahankan tab aktif saat ini
+      if (state.activeTabId && state.activeTabId !== tabId) {
+        set({ tabs: remainingTabs });
+        return;
+      }
+
+      const nextFocusTab =
+        remainingTabs[Math.min(closingIdx, remainingTabs.length - 1)];
+      set({
+        tabs: remainingTabs,
+        ...tabToTopLevelFields(nextFocusTab),
+        pendingStampImage: null,
+        searchMatches: [],
+        searchQuery: '',
+      });
+    },
+
+    mergeDocumentPages: (incoming, position = 'end') => {
+      if (incoming.length === 0) return;
+      const state = get();
+
+      // Jika belum ada tab terbuka, gabungkan semuanya menjadi 1 tab dokumen gabungan baru
+      if (state.pages.length === 0 || !state.activeTabId) {
+        const nextSources = new Map<string, LoadedSourcePdf>();
+        const allPages: VirtualPage[] = [];
+        for (const item of incoming) {
+          nextSources.set(item.source.id, item.source);
+          allPages.push(...item.pages);
+        }
+        const firstId = allPages[0]?.id ?? null;
+        const newTab: DocumentTabSession = {
+          id: `tab_${crypto.randomUUID()}`,
+          documentName:
+            incoming.length > 1
+              ? `Gabungan-${incoming[0].source.fileName}`
+              : incoming[0].source.fileName,
+          currentFilePath: incoming.length === 1 ? incoming[0].source.filePath : undefined,
+          isDirty: incoming.length > 1,
+          sources: nextSources,
+          pages: allPages,
+          past: [],
+          future: [],
+          currentActionLabel: 'Gabung Dokumen PDF',
+          currentActionTimestamp: Date.now(),
+          activePageId: firstId,
+          selectedPageIds: firstId ? [firstId] : [],
+          selectedAnnotationId: null,
+          zoom: 1.15,
+          fitMode: 'fit-width',
+          securityConfig: createDefaultSecurityConfig(),
+        };
+
+        set({
+          tabs: [newTab],
+          ...tabToTopLevelFields(newTab),
+        });
+        return;
+      }
+
+      const snap = pushSnapshot();
+      const nextSources = new Map(state.sources);
+      const addedPages: VirtualPage[] = [];
+      for (const item of incoming) {
+        nextSources.set(item.source.id, item.source);
+        addedPages.push(...item.pages);
+      }
+
+      let nextPages: VirtualPage[];
+      if (position === 'start') {
+        nextPages = [...addedPages, ...state.pages];
+      } else if (position === 'after-active' && state.activePageId) {
+        const idx = state.pages.findIndex((p) => p.id === state.activePageId);
+        if (idx >= 0) {
+          nextPages = [
+            ...state.pages.slice(0, idx + 1),
+            ...addedPages,
+            ...state.pages.slice(idx + 1),
+          ];
+        } else {
+          nextPages = [...state.pages, ...addedPages];
+        }
+      } else {
+        nextPages = [...state.pages, ...addedPages];
+      }
+
+      const focusId = addedPages[0]?.id ?? state.activePageId;
+      setActiveTabMutation({
+        sources: nextSources,
+        pages: nextPages,
+        past: [...state.past.slice(-(MAX_HISTORY - 1)), snap],
+        future: [],
+        currentActionLabel: `Gabung PDF (+${addedPages.length} hal)`,
+        currentActionTimestamp: Date.now(),
+        isDirty: true,
+        activePageId: focusId,
+        selectedPageIds: addedPages.map((p) => p.id),
+      });
+    },
+
+    closeDocument: () => {
+      const s = get();
+      if (s.activeTabId) {
+        s.closeTab(s.activeTabId);
+      }
+    },
+
+    markSaved: (filePath, fileName) => {
+      const s = get();
+      setActiveTabMutation({
+        isDirty: false,
+        currentFilePath: filePath ?? s.currentFilePath,
+        documentName: fileName ?? s.documentName,
+      });
+    },
+
+    setActivePage: (pageId, multiMode = 'single') => {
+      const state = get();
+      if (multiMode === 'toggle') {
+        const exists = state.selectedPageIds.includes(pageId);
+        const nextSel = exists
+          ? state.selectedPageIds.length > 1
+            ? state.selectedPageIds.filter((id) => id !== pageId)
+            : state.selectedPageIds
+          : [...state.selectedPageIds, pageId];
+        setActiveTabMutation({
+          activePageId: pageId,
+          selectedPageIds: nextSel,
+          selectedAnnotationId: null,
+        });
+        return;
+      }
+
+      if (multiMode === 'range' && state.activePageId) {
+        const idxA = state.pages.findIndex((p) => p.id === state.activePageId);
+        const idxB = state.pages.findIndex((p) => p.id === pageId);
+        if (idxA >= 0 && idxB >= 0) {
+          const lo = Math.min(idxA, idxB);
+          const hi = Math.max(idxA, idxB);
+          const rangeIds = state.pages.slice(lo, hi + 1).map((p) => p.id);
+          setActiveTabMutation({
+            selectedPageIds: rangeIds,
+            selectedAnnotationId: null,
+          });
+          return;
+        }
+      }
+
+      setActiveTabMutation({
+        activePageId: pageId,
+        selectedPageIds: [pageId],
+        selectedAnnotationId: null,
+      });
+    },
+
+    selectAllPages: () => {
+      setActiveTabMutation({
+        selectedPageIds: get().pages.map((p) => p.id),
+      });
+    },
+
+    rotatePages: (pageIds, delta) => {
+      const state = get();
+      const targetSet = new Set(pageIds);
+      if (targetSet.size === 0) return;
+
+      const snap = pushSnapshot();
+      const nextPages = state.pages.map((p) => {
+        if (!targetSet.has(p.id)) return p;
+        const nextAdded: RotationAngle = normalizeRotation(p.addedRotation + delta);
+        const rotatedAnnots = p.annotations.map((a) => rotateAnnotationWithPage(a, delta));
+        return {
+          ...p,
+          addedRotation: nextAdded,
+          annotations: rotatedAnnots,
+        };
+      });
+
+      setActiveTabMutation({
+        pages: nextPages,
+        past: [...state.past.slice(-(MAX_HISTORY - 1)), snap],
+        future: [],
+        currentActionLabel: `Putar ${targetSet.size} halaman (${delta > 0 ? '+90°' : '-90°'})`,
+        currentActionTimestamp: Date.now(),
+        isDirty: true,
+      });
+    },
+
+    rotateAllPages: (delta) => {
+      const ids = get().pages.map((p) => p.id);
+      get().rotatePages(ids, delta);
+    },
+
+    deletePages: (pageIds) => {
+      const state = get();
+      const removeSet = new Set(pageIds);
+      if (removeSet.size === 0) return false;
+      if (removeSet.size >= state.pages.length) {
+        state.showToast('Dokumen minimal harus menyisakan 1 halaman.', 'error');
+        return false;
+      }
+
+      const snap = pushSnapshot();
+      const firstRemovedIdx = state.pages.findIndex((p) => removeSet.has(p.id));
+      const nextPages = state.pages.filter((p) => !removeSet.has(p.id));
+      const fallbackIdx = Math.min(Math.max(0, firstRemovedIdx), nextPages.length - 1);
+      const nextActive =
+        state.activePageId && !removeSet.has(state.activePageId)
+          ? state.activePageId
+          : nextPages[fallbackIdx]?.id ?? null;
+
+      setActiveTabMutation({
+        pages: nextPages,
+        activePageId: nextActive,
+        selectedPageIds: nextActive ? [nextActive] : [],
+        selectedAnnotationId: null,
+        past: [...state.past.slice(-(MAX_HISTORY - 1)), snap],
+        future: [],
+        currentActionLabel: `Hapus ${removeSet.size} halaman`,
+        currentActionTimestamp: Date.now(),
+        isDirty: true,
+      });
+      return true;
+    },
+
+    reorderPages: (activeId, overId) => {
+      if (activeId === overId) return;
+      const state = get();
+      const oldIdx = state.pages.findIndex((p) => p.id === activeId);
+      const newIdx = state.pages.findIndex((p) => p.id === overId);
+      if (oldIdx < 0 || newIdx < 0) return;
+
+      const snap = pushSnapshot();
+      const next = [...state.pages];
+      const [moved] = next.splice(oldIdx, 1);
+      next.splice(newIdx, 0, moved);
+
+      setActiveTabMutation({
+        pages: next,
+        past: [...state.past.slice(-(MAX_HISTORY - 1)), snap],
+        future: [],
+        currentActionLabel: `Pindah halaman ${oldIdx + 1} ke ${newIdx + 1}`,
+        currentActionTimestamp: Date.now(),
+        isDirty: true,
+      });
+    },
+
+    duplicatePage: (pageId) => {
+      const state = get();
+      const idx = state.pages.findIndex((p) => p.id === pageId);
+      if (idx < 0) return;
+
+      const snap = pushSnapshot();
+      const target = state.pages[idx];
+      const cloned: VirtualPage = {
+        ...target,
+        id: `page_${crypto.randomUUID()}`,
+        annotations: target.annotations.map((a) => ({
+          ...(a.type === 'draw' ? { ...a, points: a.points.map((pt) => ({ ...pt })) } : a),
+          id: `ann_${crypto.randomUUID()}`,
+        })),
+        formValues: { ...target.formValues },
+      };
+
+      const next = [
+        ...state.pages.slice(0, idx + 1),
+        cloned,
+        ...state.pages.slice(idx + 1),
+      ];
+
+      setActiveTabMutation({
+        pages: next,
+        activePageId: cloned.id,
+        selectedPageIds: [cloned.id],
+        past: [...state.past.slice(-(MAX_HISTORY - 1)), snap],
+        future: [],
+        currentActionLabel: `Duplikat halaman ${idx + 1}`,
+        currentActionTimestamp: Date.now(),
+        isDirty: true,
+      });
+    },
+
+    addAnnotation: (pageId, annotation) => {
+      const state = get();
+      const snap = pushSnapshot();
+      const nextPages = state.pages.map((p) =>
+        p.id === pageId ? { ...p, annotations: [...p.annotations, annotation] } : p
+      );
+      const labelMap: Record<PageAnnotation['type'], string> = {
+        text: 'Tambah Teks',
+        whiteout: 'Tambah Whiteout',
+        highlight: 'Tambah Highlight',
+        draw: 'Tambah Coretan',
+        image:
+          annotation.type === 'image' && annotation.isSignature
+            ? 'Tambah Tanda Tangan'
+            : 'Tambah Gambar',
+      };
+      setActiveTabMutation({
+        pages: nextPages,
+        selectedAnnotationId: annotation.id,
+        past: [...state.past.slice(-(MAX_HISTORY - 1)), snap],
+        future: [],
+        currentActionLabel: labelMap[annotation.type],
+        currentActionTimestamp: Date.now(),
+        isDirty: true,
+      });
+    },
+
+    commitHistoryCheckpoint: () => {
+      const state = get();
+      const snap = pushSnapshot();
+      setActiveTabMutation({
+        past: [...state.past.slice(-(MAX_HISTORY - 1)), snap],
+        future: [],
+        currentActionLabel: 'Geser / Ubah Ukuran Objek',
+        currentActionTimestamp: Date.now(),
+      });
+    },
+
+    updateAnnotation: (pageId, annotationId, updater, recordHistory = false) => {
+      const state = get();
+      const snap = recordHistory ? pushSnapshot() : null;
+      const nextPages = state.pages.map((p) => {
+        if (p.id !== pageId) return p;
+        return {
+          ...p,
+          annotations: p.annotations.map((a) => (a.id === annotationId ? updater(a) : a)),
+        };
+      });
+
+      setActiveTabMutation({
+        pages: nextPages,
+        ...(snap
+          ? {
+              past: [...state.past.slice(-(MAX_HISTORY - 1)), snap],
+              future: [],
+              currentActionLabel: 'Ubah Properti Objek',
+              currentActionTimestamp: Date.now(),
+            }
+          : {}),
+        isDirty: true,
+      });
+    },
+
+    deleteAnnotation: (pageId, annotationId) => {
+      const state = get();
+      const snap = pushSnapshot();
+      const nextPages = state.pages.map((p) =>
+        p.id === pageId
+          ? { ...p, annotations: p.annotations.filter((a) => a.id !== annotationId) }
+          : p
+      );
+      setActiveTabMutation({
+        pages: nextPages,
+        selectedAnnotationId:
+          state.selectedAnnotationId === annotationId ? null : state.selectedAnnotationId,
+        past: [...state.past.slice(-(MAX_HISTORY - 1)), snap],
+        future: [],
+        currentActionLabel: 'Hapus Objek Anotasi',
+        currentActionTimestamp: Date.now(),
+        isDirty: true,
+      });
+    },
+
+    setSelectedAnnotation: (annotationId) =>
+      setActiveTabMutation({ selectedAnnotationId: annotationId }),
+
+    setFormFieldValue: (pageId, fieldName, value) => {
+      const state = get();
+      const targetPage = state.pages.find((p) => p.id === pageId);
+      if (!targetPage) return;
+
+      const nextPages = state.pages.map((p) => {
+        if (p.sourceDocId !== targetPage.sourceDocId) return p;
+        if (p.id !== pageId && !(fieldName in p.formValues)) return p;
+        return {
+          ...p,
+          formValues: {
+            ...p.formValues,
+            [fieldName]: value,
+          },
+        };
+      });
+
+      setActiveTabMutation({
+        pages: nextPages,
+        isDirty: true,
+      });
+    },
+
+    undo: () => {
+      const state = get();
+      if (state.past.length === 0) return;
+      const prev = state.past[state.past.length - 1];
+      const currentSnap = pushSnapshot();
+      setActiveTabMutation({
+        pages: prev.pages,
+        activePageId: prev.activePageId,
+        selectedPageIds: prev.selectedPageIds,
+        selectedAnnotationId: null,
+        past: state.past.slice(0, -1),
+        future: [currentSnap, ...state.future.slice(0, MAX_HISTORY - 1)],
+        currentActionLabel: prev.actionLabel,
+        currentActionTimestamp: prev.timestamp,
+        isDirty: true,
+      });
+    },
+
+    redo: () => {
+      const state = get();
+      if (state.future.length === 0) return;
+      const next = state.future[0];
+      const currentSnap = pushSnapshot();
+      setActiveTabMutation({
+        pages: next.pages,
+        activePageId: next.activePageId,
+        selectedPageIds: next.selectedPageIds,
+        selectedAnnotationId: null,
+        past: [...state.past.slice(-(MAX_HISTORY - 1)), currentSnap],
+        future: state.future.slice(1),
+        currentActionLabel: next.actionLabel,
+        currentActionTimestamp: next.timestamp,
+        isDirty: true,
+      });
+    },
+
+    jumpToTimelineStep: (stepIndex) => {
+      const currentIdx = get().past.length;
+      if (stepIndex === currentIdx || stepIndex < 0) return;
+      if (stepIndex < currentIdx) {
+        const stepsBack = currentIdx - stepIndex;
+        for (let i = 0; i < stepsBack; i++) {
+          get().undo();
+        }
+      } else {
+        const stepsForward = stepIndex - currentIdx;
+        for (let i = 0; i < stepsForward; i++) {
+          get().redo();
+        }
+      }
+    },
+
+    setActiveTool: (tool) =>
+      set((s) => ({
+        activeTool: tool,
+        selectedAnnotationId: tool === 'select' ? s.selectedAnnotationId : null,
+        pendingStampImage:
+          tool === 'image' || tool === 'signature' ? s.pendingStampImage : null,
+      })),
+
+    updateToolStyles: (patch) =>
+      set((s) => ({
+        toolStyles: { ...s.toolStyles, ...patch },
+      })),
+
+    setPendingStampImage: (stamp) => set({ pendingStampImage: stamp }),
+
+    setZoom: (zoom) => {
+      const clamped = Math.min(3.5, Math.max(0.35, Number(zoom.toFixed(2))));
+      setActiveTabMutation({ zoom: clamped, fitMode: 'custom' });
+    },
+
+    zoomIn: () => {
+      const next = Math.min(3.5, Number((get().zoom + 0.15).toFixed(2)));
+      setActiveTabMutation({ zoom: next, fitMode: 'custom' });
+    },
+
+    zoomOut: () => {
+      const next = Math.max(0.35, Number((get().zoom - 0.15).toFixed(2)));
+      setActiveTabMutation({ zoom: next, fitMode: 'custom' });
+    },
+
+    setFitMode: (mode, computedZoom) => {
+      const s = get();
+      setActiveTabMutation({
+        fitMode: mode,
+        zoom: computedZoom
+          ? Math.min(3.5, Math.max(0.35, Number(computedZoom.toFixed(2))))
+          : s.zoom,
+      });
+    },
+
+    toggleTheme: () => {
+      const next = get().theme === 'dark' ? 'light' : 'dark';
+      try {
+        localStorage.setItem(THEME_STORAGE_KEY, next);
+      } catch {
+        // Abaikan
+      }
+      document.documentElement.setAttribute('data-theme', next);
+      set({ theme: next });
+    },
+
+    toggleNightPageFilter: () => set((s) => ({ nightPageFilter: !s.nightPageFilter })),
+    toggleSidebar: () => set((s) => ({ sidebarOpen: !s.sidebarOpen })),
+    toggleProperties: () => set((s) => ({ propertiesOpen: !s.propertiesOpen })),
+    setFlattenFormsOnSave: (flatten) => set({ flattenFormsOnSave: flatten }),
+
+    setSearchOpen: (open) => set({ searchOpen: open }),
+    setSearchResults: (query, matches) =>
+      set({
+        searchQuery: query,
+        searchMatches: matches,
+        activeSearchIndex: 0,
+      }),
+    setActiveSearchIndex: (index) => {
+      const state = get();
+      if (index < 0 || index >= state.searchMatches.length) return null;
+      const match = state.searchMatches[index];
+      setActiveTabMutation({
+        activePageId: match.virtualPageId,
+        selectedPageIds: [match.virtualPageId],
+      });
+      set({ activeSearchIndex: index });
+      return match.virtualPageId;
+    },
+    stepSearchMatch: (delta) => {
+      const state = get();
+      if (state.searchMatches.length === 0) return null;
+      const nextIdx =
+        (state.activeSearchIndex + delta + state.searchMatches.length) %
+        state.searchMatches.length;
+      const match = state.searchMatches[nextIdx];
+      setActiveTabMutation({
+        activePageId: match.virtualPageId,
+        selectedPageIds: [match.virtualPageId],
+      });
+      set({ activeSearchIndex: nextIdx });
+      return match.virtualPageId;
+    },
+
+    setSignatureModalOpen: (open) => set({ signatureModalOpen: open }),
+    setSplitModalOpen: (open) => set({ splitModalOpen: open }),
+    setGridModalOpen: (open) => set({ gridModalOpen: open }),
+    setWordOcrModalOpen: (open) => set({ wordOcrModalOpen: open }),
+    setProtectModalOpen: (open) => set({ protectModalOpen: open }),
+    setHistoryModalOpen: (open) => set({ historyModalOpen: open }),
+    setSecurityConfig: (config) =>
+      setActiveTabMutation({
+        securityConfig: config,
+        isDirty: true,
+      }),
+
+    addSavedSignature: (dataUrl) => {
+      const state = get();
+      const next = [dataUrl, ...state.savedSignatures.filter((x) => x !== dataUrl)].slice(0, 8);
+      try {
+        localStorage.setItem(SAVED_SIGNATURES_KEY, JSON.stringify(next));
+      } catch {
+        // Abaikan
+      }
+      set({ savedSignatures: next });
+    },
+
+    removeSavedSignature: (dataUrl) => {
+      const next = get().savedSignatures.filter((x) => x !== dataUrl);
+      try {
+        localStorage.setItem(SAVED_SIGNATURES_KEY, JSON.stringify(next));
+      } catch {
+        // Abaikan
+      }
+      set({ savedSignatures: next });
+    },
+  };
+});
