@@ -1,12 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import {
+  ArrowUpRight,
   FilePlus2,
   FileText,
   Files,
   FolderOpen,
   History,
   Moon,
-  Sparkles,
   Star,
   Sun,
   Trash2,
@@ -73,56 +73,81 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
     setRecentFiles(kept);
   };
 
+  const appVersion = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.3.0';
+
   return (
     <div className="welcome-container">
       <div className="welcome-card">
+        {/* Floating Rounded-Full .glass Navigation Pill */}
         <div className="welcome-hero">
           <div className="welcome-brand">
-            <img
-              src={hmwIconUrl}
-              alt="HMW Studios"
-              style={{
-                width: 54,
-                height: 54,
-                borderRadius: 13,
-                objectFit: 'contain',
-                flexShrink: 0,
-                filter: 'drop-shadow(0 8px 18px rgba(15, 23, 42, 0.22))',
-              }}
-            />
+            <div className="welcome-logo-square">
+              <img
+                src={hmwIconUrl}
+                alt="HMW Studios"
+                style={{
+                  width: 34,
+                  height: 34,
+                  objectFit: 'contain',
+                }}
+              />
+            </div>
             <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 2 }}>
-                <h1 style={{ fontSize: 22, fontWeight: 800 }}>HMW PDF Studio</h1>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+                <h1
+                  className="display-tight"
+                  style={{ fontSize: 20, fontWeight: 900, lineHeight: 1.15 }}
+                >
+                  HMW PDF Studio
+                </h1>
                 <span
                   style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 5,
                     fontSize: 10.5,
-                    fontWeight: 700,
-                    letterSpacing: '0.06em',
-                    padding: '2px 9px',
-                    borderRadius: 999,
-                    background: 'var(--accent-soft)',
-                    color: 'var(--accent)',
-                    border: '1px solid rgba(59, 130, 246, 0.36)',
-                    boxShadow: 'inset 0 1px 0 var(--glass-rim)',
+                    fontWeight: 800,
+                    letterSpacing: '0.04em',
+                    padding: '3px 10px',
+                    borderRadius: 9999,
+                    background: 'rgba(255, 255, 255, 0.72)',
+                    color: '#15161b',
+                    border: '1px solid rgba(255, 255, 255, 0.9)',
                   }}
                 >
+                  <span
+                    style={{
+                      width: 6,
+                      height: 6,
+                      borderRadius: 9999,
+                      background: '#3fae7a',
+                    }}
+                  />
                   HMW STUDIOS
                 </span>
               </div>
-              <p style={{ color: 'var(--text-secondary)', fontSize: 13 }}>
-                Pembaca, Penggabung &amp; Editor PDF Desktop — Bagian dari HMW Studios
+              <p style={{ color: 'var(--text-secondary)', fontSize: 12, marginTop: 1 }}>
+                Pembaca, Editor &amp; Konverter OCR PDF Desktop — v{appVersion}
               </p>
             </div>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+              position: 'relative',
+              zIndex: 1,
+            }}
+          >
             <button
               type="button"
               className="tb-btn"
               onClick={() => setHistoryModalOpen(true)}
               title="Buka Semua Riwayat Dokumen (Ctrl+H)"
             >
-              <History size={16} />
+              <History size={15} />
               <span className="tb-label">Riwayat</span>
             </button>
 
@@ -132,111 +157,259 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
               onClick={toggleTheme}
               title="Ganti Tema Gelap / Terang"
             >
-              {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+              {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
               <span className="tb-label">{theme === 'dark' ? 'Mode Terang' : 'Mode Gelap'}</span>
+            </button>
+
+            <button
+              type="button"
+              className="tb-btn primary"
+              onClick={onOpenPdf}
+              style={{ padding: '0 16px', height: 36 }}
+            >
+              <FolderOpen size={15} />
+              <span>Buka PDF</span>
             </button>
           </div>
         </div>
 
+        {/* Rounded-[38px] .glass-deep + .mesh-band Hero Dropzone & Bento Cards */}
         <div className="welcome-dropzone">
+          {/* Pastel Traffic-Light Dots & Status Pill */}
           <div
             style={{
-              width: 56,
-              height: 56,
-              borderRadius: 18,
-              display: 'flex',
+              display: 'inline-flex',
               alignItems: 'center',
-              justifyContent: 'center',
-              background: 'var(--accent-soft)',
-              border: '1px solid rgba(59, 130, 246, 0.32)',
-              boxShadow:
-                '0 8px 22px rgba(37, 99, 235, 0.16), inset 0 1px 0 var(--glass-rim)',
+              gap: 10,
+              padding: '6px 14px',
+              borderRadius: 9999,
+              background: 'rgba(255, 255, 255, 0.62)',
+              border: '1px solid rgba(255, 255, 255, 0.85)',
+              color: '#15161b',
+              fontSize: 11.5,
+              fontWeight: 700,
+              position: 'relative',
+              zIndex: 1,
             }}
           >
-            <Sparkles size={28} style={{ color: 'var(--accent)' }} />
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+              <span
+                style={{ width: 8, height: 8, borderRadius: 9999, background: '#e88a5a' }}
+              />
+              <span
+                style={{ width: 8, height: 8, borderRadius: 9999, background: '#4f8cd6' }}
+              />
+              <span
+                style={{ width: 8, height: 8, borderRadius: 9999, background: '#3fae7a' }}
+              />
+            </span>
+            <span>Multi-Tab &bull; AES-256 Password &bull; OCR Word 300 DPI</span>
           </div>
-          <div>
-            <h2 style={{ fontSize: 17.5, fontWeight: 700, marginBottom: 5 }}>
-              Tarik &amp; Lepas File PDF ke Sini
+
+          <div style={{ position: 'relative', zIndex: 1, maxWidth: 650 }}>
+            <h2
+              className="display-tight"
+              style={{
+                fontSize: 31,
+                fontWeight: 900,
+                lineHeight: 1.12,
+                marginBottom: 8,
+              }}
+            >
+              Tarik &amp; Lepas Dokumen PDF ke Sini
             </h2>
-            <p style={{ color: 'var(--text-secondary)', fontSize: 12.5, maxWidth: 640 }}>
-              Mendukung Multi-Tab, Buka &amp; Kunci Password PDF (AES-256), Putar, Hapus, Gabung
-              (Merge), Split, Konversi ke Word (.docx + OCR HD 300 DPI), Tanda Tangan &amp; Isi Form
+            <p style={{ color: 'var(--text-secondary)', fontSize: 13.5, lineHeight: 1.55 }}>
+              Baca, putar, hapus halaman, gabungkan banyak PDF, isi formulir, kunci password
+              AES-256, hingga konversi gambar scan ke Microsoft Word (`.docx`) secara 100% offline.
             </p>
           </div>
 
+          {/* Bento Grid: 1 Signature Dark Ink #15161b Card + 2 Pastel Frosted Glass Cards */}
           <div className="welcome-actions-grid">
-            <button type="button" className="action-tile" onClick={onOpenPdf}>
+            {/* Signature Single Dark Ink #15161b Card */}
+            <button
+              type="button"
+              className="action-tile featured-ink"
+              onClick={onOpenPdf}
+            >
               <div
                 style={{
-                  width: 40,
-                  height: 40,
-                  borderRadius: 12,
+                  width: '100%',
                   display: 'flex',
                   alignItems: 'center',
-                  justifyContent: 'center',
-                  background: 'var(--accent-soft)',
-                  border: '1px solid rgba(59, 130, 246, 0.28)',
-                  boxShadow: 'inset 0 1px 0 var(--glass-rim)',
-                  flexShrink: 0,
+                  justifyContent: 'space-between',
                 }}
               >
-                <FolderOpen size={20} style={{ color: 'var(--accent)' }} />
+                <div
+                  style={{
+                    width: 42,
+                    height: 42,
+                    borderRadius: 14,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    background: '#cfe3ff',
+                    color: '#15161b',
+                  }}
+                >
+                  <FolderOpen size={20} />
+                </div>
+                <span
+                  style={{
+                    fontSize: 10.5,
+                    fontWeight: 800,
+                    padding: '4px 10px',
+                    borderRadius: 9999,
+                    background: '#ffd8c2',
+                    color: '#15161b',
+                  }}
+                >
+                  Utama &bull; Ctrl+O
+                </span>
               </div>
               <div>
-                <div style={{ fontWeight: 700 }}>Buka Dokumen PDF</div>
-                <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                  Buka 1 atau banyak file sekaligus di tab (Ctrl+O)
+                <div
+                  style={{
+                    fontWeight: 800,
+                    fontSize: 15,
+                    letterSpacing: '-0.025em',
+                    marginBottom: 3,
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 5,
+                  }}
+                >
+                  <span>Buka Dokumen PDF</span>
+                  <ArrowUpRight size={15} />
+                </div>
+                <div className="tile-subtitle">
+                  Buka 1 atau banyak file PDF sekaligus di tab terpisah.
                 </div>
               </div>
             </button>
 
-            <button type="button" className="action-tile" onClick={onMergeMultiplePdfs}>
+            {/* Mint Wash Pastel Glass Bento Card */}
+            <button
+              type="button"
+              className="action-tile"
+              onClick={onMergeMultiplePdfs}
+              style={{
+                backgroundImage:
+                  'radial-gradient(80% 80% at 100% 0%, rgba(211, 245, 227, 0.55) 0%, transparent 70%)',
+              }}
+            >
               <div
                 style={{
-                  width: 40,
-                  height: 40,
-                  borderRadius: 12,
+                  width: '100%',
                   display: 'flex',
                   alignItems: 'center',
-                  justifyContent: 'center',
-                  background: 'rgba(16, 185, 129, 0.14)',
-                  border: '1px solid rgba(16, 185, 129, 0.3)',
-                  boxShadow: 'inset 0 1px 0 var(--glass-rim)',
-                  flexShrink: 0,
+                  justifyContent: 'space-between',
                 }}
               >
-                <Files size={20} style={{ color: 'var(--success)' }} />
+                <div
+                  style={{
+                    width: 42,
+                    height: 42,
+                    borderRadius: 14,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    background: '#d3f5e3',
+                    color: '#2c8f60',
+                  }}
+                >
+                  <Files size={20} />
+                </div>
+                <span
+                  style={{
+                    fontSize: 10.5,
+                    fontWeight: 700,
+                    padding: '3px 10px',
+                    borderRadius: 9999,
+                    background: 'rgba(255, 255, 255, 0.72)',
+                    border: '1px solid rgba(255, 255, 255, 0.9)',
+                    color: '#15161b',
+                  }}
+                >
+                  Ctrl+M
+                </span>
               </div>
               <div>
-                <div style={{ fontWeight: 700 }}>Gabung Beberapa PDF</div>
-                <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                  Pilih 2+ file PDF untuk digabungkan (Ctrl+M)
+                <div
+                  style={{
+                    fontWeight: 800,
+                    fontSize: 15,
+                    letterSpacing: '-0.025em',
+                    marginBottom: 3,
+                  }}
+                >
+                  Gabung Beberapa PDF
+                </div>
+                <div className="tile-subtitle">
+                  Pilih 2+ file PDF untuk disatukan dalam satu dokumen rapi.
                 </div>
               </div>
             </button>
 
-            <button type="button" className="action-tile" onClick={onCreateBlankPdf}>
+            {/* Peach Wash Pastel Glass Bento Card */}
+            <button
+              type="button"
+              className="action-tile"
+              onClick={onCreateBlankPdf}
+              style={{
+                backgroundImage:
+                  'radial-gradient(80% 80% at 100% 0%, rgba(255, 216, 194, 0.55) 0%, transparent 70%)',
+              }}
+            >
               <div
                 style={{
-                  width: 40,
-                  height: 40,
-                  borderRadius: 12,
+                  width: '100%',
                   display: 'flex',
                   alignItems: 'center',
-                  justifyContent: 'center',
-                  background: 'rgba(245, 158, 11, 0.14)',
-                  border: '1px solid rgba(245, 158, 11, 0.32)',
-                  boxShadow: 'inset 0 1px 0 var(--glass-rim)',
-                  flexShrink: 0,
+                  justifyContent: 'space-between',
                 }}
               >
-                <FilePlus2 size={20} style={{ color: 'var(--warning)' }} />
+                <div
+                  style={{
+                    width: 42,
+                    height: 42,
+                    borderRadius: 14,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    background: '#ffd8c2',
+                    color: '#d9743f',
+                  }}
+                >
+                  <FilePlus2 size={20} />
+                </div>
+                <span
+                  style={{
+                    fontSize: 10.5,
+                    fontWeight: 700,
+                    padding: '3px 10px',
+                    borderRadius: 9999,
+                    background: 'rgba(255, 255, 255, 0.72)',
+                    border: '1px solid rgba(255, 255, 255, 0.9)',
+                    color: '#15161b',
+                  }}
+                >
+                  Ctrl+N
+                </span>
               </div>
               <div>
-                <div style={{ fontWeight: 700 }}>Buat PDF Kosong Baru</div>
-                <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                  Mulai dari halaman A4 putih bersih
+                <div
+                  style={{
+                    fontWeight: 800,
+                    fontSize: 15,
+                    letterSpacing: '-0.025em',
+                    marginBottom: 3,
+                  }}
+                >
+                  Buat PDF Kosong Baru
+                </div>
+                <div className="tile-subtitle">
+                  Mulai dari halaman kertas A4 putih bersih siap diedit.
                 </div>
               </div>
             </button>
@@ -245,7 +418,15 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
 
         {recentFiles.length > 0 && (
           <div className="recent-box">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                position: 'relative',
+                zIndex: 1,
+              }}
+            >
               <span className="prop-title">
                 Riwayat Dokumen Terakhir ({recentFiles.length})
               </span>
@@ -253,7 +434,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                 <button
                   type="button"
                   className="tb-btn"
-                  style={{ height: 26, fontSize: 11.5 }}
+                  style={{ height: 28, fontSize: 11.5 }}
                   onClick={() => setHistoryModalOpen(true)}
                 >
                   <History size={13} />
@@ -262,7 +443,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                 <button
                   type="button"
                   className="tb-btn danger"
-                  style={{ height: 26, fontSize: 11.5 }}
+                  style={{ height: 28, fontSize: 11.5 }}
                   onClick={handleClearAllRecent}
                 >
                   Bersihkan
@@ -271,77 +452,103 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
             </div>
 
             <div className="recent-list">
-              {recentFiles.slice(0, 8).map((item) => (
-                <div
-                  key={item.filePath}
-                  className="recent-item"
-                  onClick={() => onOpenRecentPath(item.filePath)}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-                    <FileText size={18} style={{ color: 'var(--accent)', flexShrink: 0 }} />
-                    <div style={{ minWidth: 0 }}>
+              {recentFiles.slice(0, 8).map((item, idx) => {
+                const chipBg = idx % 3 === 0 ? '#cfe3ff' : idx % 3 === 1 ? '#d3f5e3' : '#ffd8c2';
+                const chipColor =
+                  idx % 3 === 0 ? '#3f72c4' : idx % 3 === 1 ? '#3fae7a' : '#d9743f';
+                return (
+                  <div
+                    key={item.filePath}
+                    className="recent-item"
+                    onClick={() => onOpenRecentPath(item.filePath)}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 11, minWidth: 0 }}>
                       <div
                         style={{
-                          fontWeight: 600,
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
+                          width: 34,
+                          height: 34,
+                          borderRadius: 11,
                           display: 'flex',
                           alignItems: 'center',
-                          gap: 6,
+                          justifyContent: 'center',
+                          background: chipBg,
+                          color: chipColor,
+                          flexShrink: 0,
                         }}
                       >
-                        <span>{item.fileName}</span>
-                        {item.pinned && (
-                          <Star
-                            size={12}
-                            fill="currentColor"
-                            style={{ color: 'var(--warning)', flexShrink: 0 }}
-                          />
-                        )}
+                        <FileText size={17} />
                       </div>
-                      <div
-                        style={{
-                          fontSize: 11,
-                          color: 'var(--text-muted)',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        {item.filePath}
+                      <div style={{ minWidth: 0 }}>
+                        <div
+                          style={{
+                            fontWeight: 700,
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 6,
+                          }}
+                        >
+                          <span>{item.fileName}</span>
+                          {item.pinned && (
+                            <Star
+                              size={12}
+                              fill="currentColor"
+                              style={{ color: '#e88a5a', flexShrink: 0 }}
+                            />
+                          )}
+                        </div>
+                        <div
+                          style={{
+                            fontSize: 11,
+                            color: 'var(--text-muted)',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {item.filePath}
+                        </div>
                       </div>
                     </div>
-                  </div>
 
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-                    <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
-                      {formatBytes(item.sizeBytes)}
-                    </span>
-                    <button
-                      type="button"
-                      className="mini-icon-btn"
-                      title={item.pinned ? 'Lepas sematan' : 'Sematkan di atas'}
-                      style={
-                        item.pinned
-                          ? { color: 'var(--warning)', borderColor: 'var(--warning)' }
-                          : undefined
-                      }
-                      onClick={(e) => void handleTogglePin(e, item.filePath)}
-                    >
-                      <Star size={12} fill={item.pinned ? 'currentColor' : 'none'} />
-                    </button>
-                    <button
-                      type="button"
-                      className="mini-icon-btn danger"
-                      title="Hapus dari riwayat"
-                      onClick={(e) => handleRemoveRecent(e, item.filePath)}
-                    >
-                      <Trash2 size={13} />
-                    </button>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                      <span
+                        style={{
+                          fontSize: 11,
+                          fontWeight: 600,
+                          color: 'var(--text-secondary)',
+                          marginRight: 2,
+                        }}
+                      >
+                        {formatBytes(item.sizeBytes)}
+                      </span>
+                      <button
+                        type="button"
+                        className="mini-icon-btn"
+                        title={item.pinned ? 'Lepas sematan' : 'Sematkan di atas'}
+                        style={
+                          item.pinned
+                            ? { background: '#ffd8c2', color: '#15161b', borderColor: '#ffd8c2' }
+                            : undefined
+                        }
+                        onClick={(e) => void handleTogglePin(e, item.filePath)}
+                      >
+                        <Star size={12} fill={item.pinned ? 'currentColor' : 'none'} />
+                      </button>
+                      <button
+                        type="button"
+                        className="mini-icon-btn danger"
+                        title="Hapus dari riwayat"
+                        onClick={(e) => handleRemoveRecent(e, item.filePath)}
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}
@@ -350,13 +557,12 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
           style={{
             textAlign: 'center',
             fontSize: 11.5,
-            color: 'var(--text-muted)',
-            marginTop: 4,
+            color: 'var(--text-secondary)',
+            marginTop: 2,
           }}
         >
-          HMW PDF Studio v{typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.0.0'}{' '}
-          &bull; Produk dari <strong>HMW Studios</strong> &bull; 100% Lokal
-          &amp; Offline
+          HMW PDF Studio v{appVersion} &bull; Produk dari <strong>HMW Studios</strong> &bull; 100%
+          Lokal &amp; Offline
         </div>
       </div>
     </div>

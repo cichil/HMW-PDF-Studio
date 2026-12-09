@@ -139,37 +139,49 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           style={{
             display: 'inline-flex',
             alignItems: 'center',
-            gap: 6,
-            padding: '0 9px 0 5px',
-            height: 30,
-            borderRadius: 9,
+            gap: 7,
+            padding: '0 10px 0 4px',
+            height: 32,
+            borderRadius: 9999,
             background: 'var(--bg-input-glass)',
             border: '1px solid var(--border-subtle)',
-            boxShadow: 'inset 0 1px 0 var(--glass-rim)',
             color: 'var(--text-primary)',
-            fontWeight: 800,
+            fontWeight: 900,
             fontSize: 11.5,
-            letterSpacing: '0.03em',
-            marginRight: 2,
+            letterSpacing: '-0.02em',
+            marginRight: 3,
           }}
         >
-          <img
-            src={hmwIconUrl}
-            alt="HMW"
-            style={{ width: 20, height: 20, borderRadius: 5, objectFit: 'contain' }}
-          />
+          <span
+            style={{
+              width: 24,
+              height: 24,
+              borderRadius: 9999,
+              background: '#15161b',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexShrink: 0,
+            }}
+          >
+            <img
+              src={hmwIconUrl}
+              alt="HMW"
+              style={{ width: 17, height: 17, objectFit: 'contain' }}
+            />
+          </span>
           <span>HMW PDF</span>
           <span
             style={{
-              fontSize: 9.5,
-              fontWeight: 700,
-              color: 'var(--accent)',
-              background: 'var(--accent-soft)',
-              padding: '1px 5px',
-              borderRadius: 999,
+              fontSize: 10,
+              fontWeight: 800,
+              color: '#15161b',
+              background: '#ffd8c2',
+              padding: '1px 7px',
+              borderRadius: 9999,
             }}
           >
-            v{typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.0.0'}
+            v{typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.3.0'}
           </span>
         </div>
 

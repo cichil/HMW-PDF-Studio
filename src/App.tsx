@@ -585,7 +585,7 @@ export const App: React.FC = () => {
 
   return (
     <div
-      className="app-shell"
+      className="app-shell mesh"
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes('Files')) {
           e.preventDefault();
@@ -599,12 +599,6 @@ export const App: React.FC = () => {
       }}
       onDrop={handleDropFiles}
     >
-      {/* Ambient Aurora Orbs for Glassmorphism Refraction */}
-      <div className="glass-ambient-backdrop" aria-hidden="true">
-        <div className="glass-orb orb-sapphire" />
-        <div className="glass-orb orb-cyan" />
-        <div className="glass-orb orb-violet" />
-      </div>
       {/* Hidden Browser Fallback Inputs */}
       <input
         ref={browserPdfInputRef}

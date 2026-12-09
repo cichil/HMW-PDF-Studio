@@ -289,7 +289,7 @@ async function createMainWindow(): Promise<void> {
     minHeight: 620,
     title: 'HMW PDF Studio — HMW Studios',
     icon: resolveAppIcon(),
-    backgroundColor: '#eaf1fb',
+    backgroundColor: '#fbfcff',
     show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),

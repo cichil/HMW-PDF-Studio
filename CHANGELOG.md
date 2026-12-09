@@ -2,6 +2,14 @@
 
 Seluruh perubahan penting pada proyek **HMW PDF Studio** (*by **HMW Studios***) didokumentasikan di file ini.
 
+## [1.3.0] - 2026-12-09
+
+### Diubah & Ditingkatkan
+- **Soft Pastel & Ink `#15161b` Glassmorphism Design System**:
+  - Kanvas `#fbfcff` dengan 4 lapisan pendaran radial pastel (*peach* `#ffd8c2`, *sky* `#cfe3ff`, *mint* `#d3f5e3`) dan varian `.mesh-band` pada panel utama.
+  - Permukaan kaca ganda `.glass` (`rgba(255,255,255,0.55)` + `blur(22px) saturate(140%)`) & `.glass-deep` (`rgba(255,255,255,0.42)` + `blur(28px) saturate(150%)`) berbingkai putih terang 1px, dilengkapi tekstur fotografi `.grain` (`mix-blend-mode: overlay`, `opacity: 0.18`) serta bayangan lembut berwarna `.shadow-soft` & `.shadow-float`.
+  - Aksen kontras tunggal tinta gelap `#15161b` pada tombol kapsul utama (`.btn-dark`), alat aktif, lencana logo persegi, dan satu kartu Bento utama (*Buka Dokumen PDF*), dipadukan dengan chip ikon pastel dan sudut ekstra membulat (`rounded-full` pada seluruh tombol/tab/navigasi serta `rounded-[26px–38px]` pada panel/modal).
+
 ## [1.2.0] - 2026-12-09
 
 ### Diubah & Ditingkatkan
