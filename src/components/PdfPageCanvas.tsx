@@ -8,6 +8,7 @@ import {
   isPageInWatermarkScope,
 } from '@/lib/pdfWatermarkAndNumbers';
 import { useDocumentStore } from '@/store/useDocumentStore';
+import { PdfTextLayer } from '@/components/PdfTextLayer';
 import { FormFieldsLayer } from '@/components/FormFieldsLayer';
 import { AnnotationLayer } from '@/components/AnnotationLayer';
 import { SearchHighlightsLayer } from '@/components/SearchHighlightsLayer';
@@ -34,6 +35,7 @@ export const PdfPageCanvas: React.FC<PdfPageCanvasProps> = ({
   const [inViewportRange, setInViewportRange] = useState(pageNumber <= 3);
 
   const activeTool = useDocumentStore((s) => s.activeTool);
+  const pendingStampImage = useDocumentStore((s) => s.pendingStampImage);
   const nightPageFilter = useDocumentStore((s) => s.nightPageFilter);
   const watermarkConfig = useDocumentStore((s) => s.watermarkConfig);
   const pageNumberConfig = useDocumentStore((s) => s.pageNumberConfig);
@@ -127,11 +129,18 @@ export const PdfPageCanvas: React.FC<PdfPageCanvasProps> = ({
       ref={shellRef}
       data-page-id={page.id}
       className={`pdf-page-shell ${isActive ? 'is-active' : ''}`}
-      style={{
-        width: visualWidthPx,
-        height: visualHeightPx,
-      }}
-      onClick={() => {
+      style={
+        {
+          width: visualWidthPx,
+          height: visualHeightPx,
+          '--scale-factor': String(scale),
+          '--user-unit': '1',
+          '--total-scale-factor': String(scale),
+          '--scale-round-x': '1px',
+          '--scale-round-y': '1px',
+        } as React.CSSProperties
+      }
+      onMouseDown={() => {
         if (!isActive) {
           setActivePage(page.id, 'single');
         }
@@ -251,6 +260,17 @@ export const PdfPageCanvas: React.FC<PdfPageCanvasProps> = ({
       )}
 
       <SearchHighlightsLayer pageId={page.id} />
+
+      <PdfTextLayer
+        page={page}
+        effectiveRotation={effectiveRotation}
+        scale={scale}
+        visualWidthPx={visualWidthPx}
+        visualHeightPx={visualHeightPx}
+        inViewportRange={inViewportRange}
+        interactive={activeTool === 'select' && !pendingStampImage}
+        nightPageFilter={nightPageFilter}
+      />
 
       <FormFieldsLayer
         page={page}

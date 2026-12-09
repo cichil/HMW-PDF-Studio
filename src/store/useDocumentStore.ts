@@ -204,6 +204,11 @@ export interface DocumentStoreState {
   setSanitizeMetadataOnSave: (sanitize: boolean) => void;
 
   addAnnotation: (pageId: string, annotation: PageAnnotation) => void;
+  addAnnotationsBatch: (
+    pageId: string,
+    annotations: PageAnnotation[],
+    actionLabel?: string
+  ) => void;
   updateAnnotation: (
     pageId: string,
     annotationId: string,
@@ -949,6 +954,26 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => {
         past: [...state.past.slice(-(MAX_HISTORY - 1)), snap],
         future: [],
         currentActionLabel: labelMap[annotation.type],
+        currentActionTimestamp: Date.now(),
+        isDirty: true,
+      });
+    },
+
+    addAnnotationsBatch: (pageId, annotations, actionLabel) => {
+      if (annotations.length === 0) return;
+      const state = get();
+      const snap = pushSnapshot();
+      const nextPages = state.pages.map((p) =>
+        p.id === pageId
+          ? { ...p, annotations: [...p.annotations, ...annotations] }
+          : p
+      );
+      setActiveTabMutation({
+        pages: nextPages,
+        selectedAnnotationId: null,
+        past: [...state.past.slice(-(MAX_HISTORY - 1)), snap],
+        future: [],
+        currentActionLabel: actionLabel || 'Tambah Anotasi dari Seleksi Teks',
         currentActionTimestamp: Date.now(),
         isDirty: true,
       });

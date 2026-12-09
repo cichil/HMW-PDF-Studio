@@ -240,6 +240,10 @@ export async function renderPageToCanvas(params: {
     throw new Error('Tidak dapat membuat context canvas 2D.');
   }
 
+  // Isi latar putih seketika sebelum worker merender agar canvas alpha:false tidak berkedip hitam
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
   const renderTask: RenderTask = page.render({
     canvas,
     canvasContext: ctx,

@@ -602,6 +602,27 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [handleOpenPdf, handleMergePdf, handleSavePdf, handlePrintPdf]);
 
+  // Konfirmasi visual saat pengguna menekan Ctrl+C / Klik Kanan -> Salin Teks dari halaman PDF
+  useEffect(() => {
+    const onNativeCopy = () => {
+      const sel = window.getSelection();
+      if (!sel || sel.isCollapsed) return;
+      const anchorEl =
+        sel.anchorNode instanceof HTMLElement
+          ? sel.anchorNode
+          : sel.anchorNode?.parentElement;
+      if (!anchorEl || !anchorEl.closest('.pdf-text-layer-host')) return;
+      const copied = sel.toString().replace(/\u00a0/g, ' ').trim();
+      if (copied.length > 0) {
+        useDocumentStore
+          .getState()
+          .showToast(`Teks disalin ke clipboard (${copied.length} karakter)`, 'success');
+      }
+    };
+    document.addEventListener('copy', onNativeCopy);
+    return () => document.removeEventListener('copy', onNativeCopy);
+  }, []);
+
   // Drag & Drop File PDF / Gambar langsung ke Window Aplikasi
   const handleDropFiles = async (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();

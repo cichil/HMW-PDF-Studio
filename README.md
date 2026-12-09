@@ -1,4 +1,4 @@
-# HMW PDF Studio v2.0.0 — oleh HMW Studios
+# HMW PDF Studio v2.0.1 — oleh HMW Studios
 
 Aplikasi desktop Windows (**HMW PDF Studio**, bagian dari **HMW Studios**) berbasis **Electron + React 19 + TypeScript** dengan antarmuka **Soft Pastel & Ink `#15161b` Glassmorphism** untuk membaca, mengedit, mengompresi, melindungi, membandingkan, dan mengonversi dokumen PDF secara **100% lokal (offline)**.
 
@@ -6,7 +6,9 @@ Aplikasi desktop Windows (**HMW PDF Studio**, bagian dari **HMW Studios**) berba
 
 - **Antarmuka Soft Pastel Glassmorphism (Mode Terang & Mode Gelap)**: Kanvas `#fbfcff` *pastel radial mesh* (*peach, sky, mint*), permukaan kaca buram `.glass` & `.glass-deep` dengan tekstur `.grain`, serta kontrol kapsul `rounded-full` beraksen tinta `#15161b`.
 - **Multi-Tab Dokumen & Riwayat (`Ctrl+H`)**: Buka banyak PDF sekaligus dalam tab terpisah (`Ctrl+O`), sematkan file favorit (Pin ⭐), serta akses **Timeline Riwayat Edit** interaktif per dokumen.
-- **Pembaca PDF HiDPI, Cetak Langsung (`Ctrl+P`) & Pencarian Visual + OCR Gambar (`Ctrl+F`)**: Menemukan & menyorot posisi kata baik pada **PDF digital** maupun **PDF hasil scan/gambar** (240 DPI Auto-Deskew OCR + *Fuzzy Match*).
+- **Pembaca PDF HiDPI, Blok & Salin Teks (`Ctrl+C` / Klik Kanan), Cetak (`Ctrl+P`) & Pencarian Visual + OCR (`Ctrl+F`)**:
+  - Blok & salin teks langsung di atas halaman PDF digital maupun halaman hasil *scan*/gambar (1-klik **Aktifkan Blok Teks OCR**), lengkap dengan *floating quick-action bar* (**Salin**, **Stabilo**, **Sensor**).
+  - Menemukan & menyorot posisi kata baik pada **PDF digital** maupun **PDF hasil scan/gambar** (240 DPI Auto-Deskew OCR + *Fuzzy Match*).
 - **Manajemen Halaman, Merge, Split & Visual Crop**:
   - Putar (`±90°`), hapus, duplikat, *drag-and-drop* urutan halaman & tampilan penuh **Kelola Grid Halaman (`Ctrl+G`)**.
   - **Gabung PDF (`Ctrl+M`)**, **Split & Ekstrak Halaman (`Ctrl+Shift+E`)**, serta **Potong Margin Halaman (*Visual Crop*)** interaktif.
@@ -29,7 +31,7 @@ Aplikasi desktop Windows (**HMW PDF Studio**, bagian dari **HMW Studios**) berba
 ```bash
 npm run dev          # Mode pengembangan Electron
 npm run typecheck    # Pemeriksaan tipe TypeScript
-npm test             # Menjalankan 27 pengujian otomatis (Vitest)
+npm test             # Menjalankan 30 pengujian otomatis (Vitest)
 npm run build        # Membangun bundle produksi
 npm run package:win  # Memaketkan file .exe portable Windows (folder release/)
 ```

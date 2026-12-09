@@ -577,6 +577,27 @@ export function isPageOcrCached(
   return ocrTokensCache.has(cacheKey);
 }
 
+export function peekCachedPageOcrTokens(
+  page: VirtualPage,
+  lang: 'ind+eng' | 'ind' | 'eng' = 'ind+eng'
+): Array<{ text: string; box: NormalizedHighlightRect; sourceKind: 'ocr' }> | null {
+  const effRot = getEffectiveRotation(page.baseRotation, page.addedRotation);
+  const prefix = `${page.sourceDocId}:${page.sourcePageIndex}:${effRot}:`;
+  const exact = ocrTokensCache.get(`${prefix}${lang}`);
+  if (exact) return exact;
+  for (const [key, val] of ocrTokensCache.entries()) {
+    if (key.startsWith(prefix)) return val;
+  }
+  return null;
+}
+
+export async function ensurePageOcrTokens(
+  page: VirtualPage,
+  lang: 'ind+eng' | 'ind' | 'eng' = 'ind+eng'
+): Promise<Array<{ text: string; box: NormalizedHighlightRect; sourceKind: 'ocr' }>> {
+  return runOcrWordIndexingForPage(page, lang);
+}
+
 /**
  * Menjalankan pencarian pintar lintas seluruh halaman (mendukung PDF digital, PDF gambar/scan via OCR offline,
  * anotasi teks, pencocokan frasa multi-kata, serta fuzzy OCR).

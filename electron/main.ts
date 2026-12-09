@@ -200,6 +200,23 @@ function buildIndonesianMenu(): void {
         },
         { type: 'separator' },
         {
+          label: 'Potong (Cut)',
+          role: 'cut',
+        },
+        {
+          label: 'Salin Teks (Copy)',
+          role: 'copy',
+        },
+        {
+          label: 'Tempel (Paste)',
+          role: 'paste',
+        },
+        {
+          label: 'Pilih Semua Teks (Select All)',
+          role: 'selectAll',
+        },
+        { type: 'separator' },
+        {
           label: 'Cari Teks & OCR Gambar...',
           accelerator: 'CmdOrCtrl+F',
           click: () => sendMenuAction('find'),
@@ -377,6 +394,44 @@ async function createMainWindow(): Promise<void> {
       shell.openExternal(url);
     }
     return { action: 'deny' };
+  });
+
+  // Menu Klik Kanan (Context Menu) Native Bahasa Indonesia untuk Salin Teks PDF & Input
+  mainWindow.webContents.on('context-menu', (_event, params) => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    const hasSelection = Boolean(params.selectionText && params.selectionText.trim().length > 0);
+    const items: Electron.MenuItemConstructorOptions[] = [];
+
+    if (params.isEditable) {
+      items.push(
+        { label: 'Potong (Cut)', role: 'cut', enabled: params.editFlags.canCut },
+        { label: 'Salin (Copy)', role: 'copy', enabled: params.editFlags.canCopy },
+        { label: 'Tempel (Paste)', role: 'paste', enabled: params.editFlags.canPaste },
+        { type: 'separator' },
+        { label: 'Pilih Semua', role: 'selectAll', enabled: params.editFlags.canSelectAll }
+      );
+    } else if (hasSelection) {
+      items.push(
+        {
+          label: 'Salin Teks (Ctrl+C)',
+          role: 'copy',
+        },
+        {
+          label: 'Cari Teks di Dokumen...',
+          click: () => sendMenuAction('find'),
+        },
+        { type: 'separator' },
+        {
+          label: 'Pilih Semua Teks',
+          role: 'selectAll',
+        }
+      );
+    } else {
+      return;
+    }
+
+    const ctxMenu = Menu.buildFromTemplate(items);
+    ctxMenu.popup({ window: mainWindow });
   });
 
   mainWindow.on('close', (e) => {

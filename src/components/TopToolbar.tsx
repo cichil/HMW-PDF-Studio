@@ -392,10 +392,10 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           type="button"
           className={`tb-btn ${activeTool === 'select' ? 'active' : ''}`}
           onClick={() => handleSelectTool('select')}
-          title="Pilih Anotasi & Isi Formulir PDF"
+          title="Blok & Salin Teks PDF (Ctrl+C), Pilih Anotasi, atau Isi Formulir"
         >
           <MousePointer size={14} />
-          <span className="tb-label">Pilih / Form</span>
+          <span className="tb-label">Pilih / Blok Teks</span>
         </button>
 
         <button

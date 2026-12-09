@@ -2,6 +2,15 @@
 
 Seluruh perubahan penting pada proyek **HMW PDF Studio** (*by **HMW Studios***) didokumentasikan di file ini.
 
+## [2.0.1] - 2026-12-09
+
+### Ditambahkan & Diperbaiki
+- **Blok & Salin Teks Langsung di Halaman PDF (`PdfTextLayer.tsx` & `textSelectionUtils.ts`)**:
+  - Menambahkan lapisan seleksi teks interaktif berbasis `pdfjs-dist` v6 `TextLayer` (mendukung rotasi halaman `0° / 90° / 180° / 270°`, spasi kata, dan multi-baris) sehingga teks PDF dapat langsung diblok dengan kursor dan disalin (`Ctrl+C`).
+  - **Blok Teks OCR pada PDF Gambar / Scan**: Untuk halaman hasil *scan*/gambar tanpa teks digital, tersedia tombol 1-klik **Aktifkan Blok Teks OCR** di sudut halaman yang merender lapisan kata OCR agar teks pada gambar bisa langsung diblok & disalin.
+  - **Floating Selection Quick-Action Toolbar**: Saat teks diblok, muncul kapsul *glassmorphism* mengambang untuk 1-klik **Salin**, **Stabilo** (*Highlight* teks terpilih), atau **Sensor** (*True Redaction* teks terpilih).
+  - **Menu Klik-Kanan Native & Perbaikan Pointer-Events**: Menambahkan menu klik-kanan Bahasa Indonesia (**Salin Teks (`Ctrl+C`)**, **Pilih Semua**) di Electron serta memastikan lapisan formulir (`FormFieldsLayer`) tidak menghalangi seleksi teks halaman.
+
 ## [2.0.0] - 2026-12-09
 
 ### Ditambahkan (Rilis Besar — Full Pro PDF Suite)
