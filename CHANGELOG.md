@@ -2,6 +2,14 @@
 
 Seluruh perubahan penting pada proyek **HMW PDF Studio** (*by **HMW Studios***) didokumentasikan di file ini.
 
+## [2.2.2] - 2026-12-10
+
+### Ditambahkan (Dukungan Paket Resmi Microsoft Store AppX / MSIX)
+- **Konfigurasi Paket Microsoft Store (`package.json`, `microsoft-store.json`, & `scripts/package-store.mjs`)**:
+  - Target `npm run package:store` menghasilkan paket resmi `HMW-PDF-Studio-*-Store.appx` lengkap dengan 7 aset visual tile bermerek HMW PDF Studio di `resources/appx/`, dukungan bahasa `id-ID` & `en-US`, serta asosiasi otomatis file `.pdf` pada `AppxManifest.xml`.
+  - **Kepatuhan Kebijakan Sertifikasi Microsoft Store 10.2.5 (`process.windowsStore`)**: Saat berjalan di dalam kontainer Microsoft Store, aplikasi otomatis menyerahkan mekanisme pembaruan ke Microsoft Store tanpa mengunduh `.exe` eksternal.
+  - Panduan langkah demi langkah publikasi gratis ke Partner Center di [MICROSOFT_STORE_GUIDE.md](MICROSOFT_STORE_GUIDE.md).
+
 ## [2.2.1] - 2026-12-09
 
 ### Ditambahkan (Windows Setup Installer NSIS + Asosiasi File `.pdf`)

@@ -364,10 +364,22 @@ export const UpdateModal: React.FC = () => {
                 <CheckCircle2 size={22} />
               </span>
               <div style={{ fontWeight: 800, fontSize: 15 }}>
-                HMW PDF Studio Sudah Versi Terbaru!
+                {updateInfo?.isWindowsStore
+                  ? 'Edisi Microsoft Store'
+                  : 'HMW PDF Studio Sudah Versi Terbaru!'}
               </div>
               <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                Anda menggunakan <strong>v{currentVersion}</strong> (rilis terbaru dari HMW Studios).
+                {updateInfo?.isWindowsStore ? (
+                  <>
+                    Anda menggunakan <strong>v{currentVersion}</strong> dari Microsoft Store.
+                    Pembaruan versi berikutnya dikelola dan dipasang otomatis oleh Microsoft Store.
+                  </>
+                ) : (
+                  <>
+                    Anda menggunakan <strong>v{currentVersion}</strong> (rilis terbaru dari HMW
+                    Studios).
+                  </>
+                )}
               </div>
             </div>
           )}

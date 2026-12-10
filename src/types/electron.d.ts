@@ -76,6 +76,7 @@ export interface UpdateCheckResult {
   asset?: UpdateAssetInfo;
   checkedAt: number;
   isPortableMode: boolean;
+  isWindowsStore?: boolean;
   errorMessage?: string;
 }
 

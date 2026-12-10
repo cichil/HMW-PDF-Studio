@@ -1,6 +1,6 @@
 {
   "name": "hmw-pdf-studio",
-  "version": "2.2.1",
+  "version": "2.2.2",
   "license": "MIT",
   "description": "HMW PDF Studio — Offline Desktop PDF Reader, Editor & OCR Converter by HMW Studios",
   "author": "Hermawan Wiryana (HMW Studios)",
@@ -19,6 +19,7 @@
     "package:win": "npm run build && electron-builder --win nsis portable",
     "package:win:setup": "npm run build && electron-builder --win nsis",
     "package:win:portable": "npm run build && electron-builder --win portable",
+    "package:store": "node scripts/package-store.mjs",
     "version:patch": "npm version patch -m \"Release v%s\"",
     "version:minor": "npm version minor -m \"Release v%s\"",
     "version:major": "npm version major -m \"Release v%s\""
@@ -108,6 +109,21 @@
     },
     "portable": {
       "artifactName": "HMW-PDF-Studio-${version}-Portable.${ext}"
+    },
+    "appx": {
+      "applicationId": "HMWStudios.HMWPDFStudio",
+      "identityName": "HMWStudios.HMWPDFStudio",
+      "publisher": "CN=00000000-0000-0000-0000-000000000000",
+      "publisherDisplayName": "HMW Studios",
+      "displayName": "HMW PDF Studio",
+      "backgroundColor": "#111827",
+      "languages": [
+        "id-ID",
+        "en-US"
+      ],
+      "showNameOnTiles": false,
+      "setBuildNumber": false,
+      "artifactName": "HMW-PDF-Studio-${version}-Store.${ext}"
     }
   }
 }

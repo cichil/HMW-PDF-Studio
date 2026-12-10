@@ -87,22 +87,41 @@ let lastDownloadedFilePath: string | null = null;
 
 export function getUpdateRuntimeMode(): {
   isPortable: boolean;
+  isWindowsStore: boolean;
   portableExePath?: string;
 } {
+  if (Boolean(process.windowsStore)) {
+    return { isPortable: false, isWindowsStore: true };
+  }
   const portablePath = process.env.PORTABLE_EXECUTABLE_FILE;
   if (portablePath && fsSync.existsSync(portablePath)) {
-    return { isPortable: true, portableExePath: portablePath };
+    return { isPortable: true, isWindowsStore: false, portableExePath: portablePath };
   }
-  return { isPortable: false };
+  return { isPortable: false, isWindowsStore: false };
 }
 
 /**
  * Memeriksa pembaruan terbaru dari GitHub Releases HMW-PDF-Studio.
+ * Jika berjalan sebagai paket Microsoft Store (process.windowsStore === true),
+ * patuhi kebijakan Store 10.2.5 dengan menyerahkan pembaruan otomatis ke Microsoft Store.
  */
 export async function checkForAppUpdates(): Promise<UpdateCheckResult> {
   const currentVersion = app.getVersion();
   const checkedAt = Date.now();
   const runtime = getUpdateRuntimeMode();
+
+  if (runtime.isWindowsStore) {
+    return {
+      status: 'up-to-date',
+      currentVersion,
+      latestVersion: currentVersion,
+      hasUpdate: false,
+      releaseUrl: 'ms-windows-store://downloadsandupdates',
+      checkedAt,
+      isPortableMode: false,
+      isWindowsStore: true,
+    };
+  }
 
   try {
     let release: GitHubReleaseRaw | null = null;

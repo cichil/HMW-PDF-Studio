@@ -1,4 +1,4 @@
-# HMW PDF Studio v2.2.1 — oleh HMW Studios
+# HMW PDF Studio v2.2.2 — oleh HMW Studios
 
 Aplikasi desktop Windows (**HMW PDF Studio**, bagian dari **HMW Studios**) berbasis **Electron + React 19 + TypeScript** dengan antarmuka **Soft Pastel & Ink `#15161b` Glassmorphism** yang ringkas dan modern (Header 1 Baris, *Floating Edit Dock*, Kapsul Navigasi Bawah, *Command Palette* `Ctrl+K`, dan Mode Baca Fokus) untuk membaca, mengedit, mengompresi, melindungi, membandingkan, dan mengonversi dokumen PDF secara **100% lokal (offline)**.
 
@@ -33,7 +33,8 @@ npm run dev          # Mode pengembangan Electron
 npm run typecheck    # Pemeriksaan tipe TypeScript
 npm test             # Menjalankan 37 pengujian otomatis (Vitest)
 npm run build        # Membangun bundle produksi
-npm run package:win  # Memaketkan Windows Setup Installer (.exe) + Portable (.exe) di folder release/
+npm run package:win    # Memaketkan Windows Setup Installer (.exe) + Portable (.exe) di folder release/
+npm run package:store  # Memaketkan paket Microsoft Store (.appx / MSIX) siap unggah ke Partner Center
 ```
 
 ## Download / Unduh Rilis Resmi (Windows x64)
