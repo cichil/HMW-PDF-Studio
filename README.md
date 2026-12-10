@@ -42,12 +42,10 @@ npm run package:store  # Memaketkan paket Microsoft Store (.appx / MSIX) siap un
 Seluruh paket installer resmi dibangun secara otomatis melalui **GitHub Actions** dari kode sumber publik di repositori ini:
 - **Halaman Unduhan Terbaru (Setup Installer & Portable `.exe`)**: https://github.com/cichil/HMW-PDF-Studio/releases
 
-## Code Signing Policy
+## Build Transparency & Distribution
 
-Free code signing on Windows is provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
-
-- **Committers & Reviewers:** [Hermawan Wiryana (`@cichil`)](https://github.com/cichil)
-- All official release binaries are built reproducibly via [GitHub Actions](.github/workflows/release.yml) directly from tagged commits in this repository.
+- **Microsoft Store (Signed Official Release):** Distributed and automatically signed for Windows 10/11 via **Microsoft Store** under publisher **HMW Studios** (`HMWStudios.HMWPDFStudio`).
+- **GitHub Releases (Reproducible CI/CD):** All standalone Setup and Portable binaries are built reproducibly via [GitHub Actions](.github/workflows/release.yml) directly from tagged commits by [Hermawan Wiryana (`@cichil`)](https://github.com/cichil).
 
 ## Privacy Policy & License
 
