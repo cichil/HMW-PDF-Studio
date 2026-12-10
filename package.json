@@ -1,9 +1,14 @@
 {
   "name": "hmw-pdf-studio",
   "version": "2.2.1",
-  "private": true,
-  "description": "HMW PDF Studio — Aplikasi Desktop PDF Reader & Editor oleh HMW Studios",
-  "author": "HMW Studios",
+  "license": "MIT",
+  "description": "HMW PDF Studio — Offline Desktop PDF Reader, Editor & OCR Converter by HMW Studios",
+  "author": "Hermawan Wiryana (HMW Studios)",
+  "homepage": "https://github.com/cichil/HMW-PDF-Studio",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/cichil/HMW-PDF-Studio.git"
+  },
   "main": "dist-electron/main.cjs",
   "scripts": {
     "dev": "node scripts/dev.mjs",

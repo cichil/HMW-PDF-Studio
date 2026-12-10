@@ -35,3 +35,20 @@ npm test             # Menjalankan 37 pengujian otomatis (Vitest)
 npm run build        # Membangun bundle produksi
 npm run package:win  # Memaketkan Windows Setup Installer (.exe) + Portable (.exe) di folder release/
 ```
+
+## Download / Unduh Rilis Resmi (Windows x64)
+
+Seluruh paket installer resmi dibangun secara otomatis melalui **GitHub Actions** dari kode sumber publik di repositori ini:
+- **Halaman Unduhan Terbaru (Setup Installer & Portable `.exe`)**: https://github.com/cichil/HMW-PDF-Studio/releases
+
+## Code Signing Policy
+
+Free code signing on Windows is provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+
+- **Committers & Reviewers:** [Hermawan Wiryana (`@cichil`)](https://github.com/cichil)
+- All official release binaries are built reproducibly via [GitHub Actions](.github/workflows/release.yml) directly from tagged commits in this repository.
+
+## Privacy Policy & License
+
+- **Privacy Policy:** [PRIVACY.md](PRIVACY.md) — HMW PDF Studio processes all PDFs and OCR **100% locally offline** and does not collect telemetry or user documents. Only public GitHub Releases are queried to check for application updates.
+- **License:** Open-source under the OSI-approved [MIT License](LICENSE).
