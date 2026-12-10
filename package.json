@@ -1,6 +1,6 @@
 {
   "name": "hmw-pdf-studio",
-  "version": "2.2.2",
+  "version": "2.2.3",
   "license": "MIT",
   "description": "HMW PDF Studio — Offline Desktop PDF Reader, Editor & OCR Converter by HMW Studios",
   "author": "Hermawan Wiryana (HMW Studios)",
@@ -113,7 +113,7 @@
     "appx": {
       "applicationId": "HMWStudios.HMWPDFStudio",
       "identityName": "HMWStudios.HMWPDFStudio",
-      "publisher": "CN=00000000-0000-0000-0000-000000000000",
+      "publisher": "CN=CBA98690-EA0B-47EC-9B22-2B3F48894DFC",
       "publisherDisplayName": "HMW Studios",
       "displayName": "HMW PDF Studio",
       "backgroundColor": "#111827",

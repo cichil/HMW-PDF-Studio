@@ -2,6 +2,11 @@
 
 Seluruh perubahan penting pada proyek **HMW PDF Studio** (*by **HMW Studios***) didokumentasikan di file ini.
 
+## [2.2.3] - 2026-12-10
+
+### Diperbarui (Identitas Resmi Partner Center Microsoft Store)
+- Memasukkan identitas resmi Microsoft Partner Center **HMW Studios** (`HMWStudios.HMWPDFStudio`, `CN=CBA98690-EA0B-47EC-9B22-2B3F48894DFC`, `HMW Studios`) ke konfigurasi `AppX` sehingga berkas `HMW-PDF-Studio-2.2.3-Store.appx` siap langsung diunggah ke Microsoft Partner Center.
+
 ## [2.2.2] - 2026-12-10
 
 ### Ditambahkan (Dukungan Paket Resmi Microsoft Store AppX / MSIX)
