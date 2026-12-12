@@ -1,4 +1,5 @@
 import { app, shell } from 'electron';
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import path from 'node:path';
@@ -14,6 +15,8 @@ import {
   buildPortableUpdateBatchScript,
   compareSemver,
   isAllowedUpdateDownloadUrl,
+  parseSha256Digest,
+  parseSha256SumsFile,
   pickBestWindowsAsset,
   type GitHubReleaseAssetLike,
 } from '../src/lib/updateHelpers';
@@ -82,8 +85,58 @@ function fetchJsonHttps<T>(url: string, timeoutMs = 12000): Promise<T> {
   });
 }
 
+function fetchTextHttps(url: string, timeoutMs = 10000): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const req = https.get(
+      url,
+      {
+        headers: {
+          'User-Agent': `HMW-PDF-Studio/${app.getVersion()} (Windows; HMW Studios)`,
+          Accept: 'text/plain, application/octet-stream, */*',
+        },
+        timeout: timeoutMs,
+      },
+      (res) => {
+        const status = res.statusCode ?? 0;
+        if (status >= 300 && status < 400 && res.headers.location) {
+          res.resume();
+          if (!isAllowedUpdateDownloadUrl(res.headers.location)) {
+            reject(new Error('Redirect host tidak diizinkan.'));
+            return;
+          }
+          fetchTextHttps(res.headers.location, timeoutMs).then(resolve, reject);
+          return;
+        }
+        const chunks: Buffer[] = [];
+        res.on('data', (chunk: Buffer) => chunks.push(chunk));
+        res.on('end', () => {
+          const text = Buffer.concat(chunks).toString('utf-8');
+          if (status < 200 || status >= 300) {
+            reject(new Error(`HTTP ${status}`));
+            return;
+          }
+          resolve(text);
+        });
+      }
+    );
+    req.on('timeout', () => req.destroy(new Error('Timeout')));
+    req.on('error', (err) => reject(err));
+  });
+}
+
+async function computeFileSha256(filePath: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const hash = crypto.createHash('sha256');
+    const stream = fsSync.createReadStream(filePath);
+    stream.on('data', (chunk) => hash.update(chunk));
+    stream.on('error', (err) => reject(err));
+    stream.on('end', () => resolve(hash.digest('hex').toLowerCase()));
+  });
+}
+
 let activeDownloadAbort: { cancel: () => void } | null = null;
 let lastDownloadedFilePath: string | null = null;
+let lastVerifiedDownloadSha256: string | null = null;
 
 export function getUpdateRuntimeMode(): {
   isPortable: boolean;
@@ -153,6 +206,27 @@ export async function checkForAppUpdates(): Promise<UpdateCheckResult> {
       release.assets,
       runtime.isPortable ? 'portable' : 'installer'
     );
+
+    if (hasUpdate && asset && !asset.sha256 && Array.isArray(release.assets)) {
+      const sumsAsset = release.assets.find(
+        (a) =>
+          typeof a.name === 'string' &&
+          /^sha256sums\.txt$/i.test(a.name) &&
+          typeof a.browser_download_url === 'string' &&
+          isAllowedUpdateDownloadUrl(a.browser_download_url)
+      );
+      if (sumsAsset?.browser_download_url) {
+        try {
+          const sumsText = await fetchTextHttps(sumsAsset.browser_download_url);
+          const parsedSha = parseSha256SumsFile(sumsText, asset.fileName);
+          if (parsedSha) {
+            asset.sha256 = parsedSha;
+          }
+        } catch {
+          // Lanjutkan bila SHA256SUMS.txt belum tersedia pada rilis lama
+        }
+      }
+    }
 
     return {
       status: hasUpdate ? 'update-available' : 'up-to-date',
@@ -315,11 +389,14 @@ export async function downloadUpdateAsset(params: {
           let transferredBytes = 0;
           const startedAt = Date.now();
           let lastEmitAt = 0;
+          const sha256Hasher = crypto.createHash('sha256');
+          const expectedSha256 = parseSha256Digest(asset.sha256);
 
           writeStream = fsSync.createWriteStream(partPath);
 
           res.on('data', (chunk: Buffer) => {
             if (cancelled) return;
+            sha256Hasher.update(chunk);
             transferredBytes += chunk.length;
             const now = Date.now();
             if (now - lastEmitAt >= 120 || (totalBytes > 0 && transferredBytes >= totalBytes)) {
@@ -370,9 +447,18 @@ export async function downloadUpdateAsset(params: {
                 throw new Error('File yang diunduh bukan aplikasi Windows (.exe) yang valid.');
               }
 
+              // Verifikasi integritas kriptografi SHA-256
+              const computedSha256 = sha256Hasher.digest('hex').toLowerCase();
+              if (expectedSha256 && computedSha256 !== expectedSha256) {
+                throw new Error(
+                  'Verifikasi integritas kriptografi SHA-256 gagal! File pembaruan ditolak demi keamanan.'
+                );
+              }
+
               await fs.rm(finalPath, { force: true });
               await fs.rename(partPath, finalPath);
               lastDownloadedFilePath = finalPath;
+              lastVerifiedDownloadSha256 = computedSha256;
 
               onProgress({
                 percent: 100,
@@ -419,12 +505,48 @@ export async function applyDownloadedUpdateAndRestart(params: {
   downloadedFilePath?: string;
   onBeforeQuit?: () => void;
 }): Promise<UpdateInstallResult> {
-  const filePath = params.downloadedFilePath || lastDownloadedFilePath;
-  if (!filePath || !fsSync.existsSync(filePath)) {
+  // Keamanan IPC: Hanya izinkan eksekusi file yang benar-benar baru diunduh & diverifikasi oleh sesi ini
+  if (
+    !lastDownloadedFilePath ||
+    !lastVerifiedDownloadSha256 ||
+    (params.downloadedFilePath &&
+      path.resolve(params.downloadedFilePath).toLowerCase() !==
+        path.resolve(lastDownloadedFilePath).toLowerCase())
+  ) {
+    return {
+      started: false,
+      mode: 'portable-replace',
+      error: 'Otorisasi keamanan pembaruan tidak valid. Silakan unduh ulang pembaruan resmi.',
+    };
+  }
+
+  const filePath = lastDownloadedFilePath;
+  if (!fsSync.existsSync(filePath)) {
     return {
       started: false,
       mode: 'portable-replace',
       error: 'File pembaruan tidak ditemukan. Silakan unduh ulang.',
+    };
+  }
+
+  // Re-verifikasi SHA-256 tepat sebelum eksekusi untuk mencegah manipulasi file sementara (anti-TOCTOU)
+  try {
+    const currentHash = await computeFileSha256(filePath);
+    if (currentHash !== lastVerifiedDownloadSha256) {
+      await fs.rm(filePath, { force: true }).catch(() => {});
+      lastDownloadedFilePath = null;
+      lastVerifiedDownloadSha256 = null;
+      return {
+        started: false,
+        mode: 'portable-replace',
+        error: 'Integritas file pembaruan berubah (SHA-256 tidak cocok). Eksekusi dibatalkan.',
+      };
+    }
+  } catch {
+    return {
+      started: false,
+      mode: 'portable-replace',
+      error: 'Gagal memverifikasi ulang integritas SHA-256 file pembaruan.',
     };
   }
 

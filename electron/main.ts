@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, session, shell } from 'electron';
 import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import path from 'node:path';
@@ -24,6 +24,47 @@ import {
 
 let mainWindow: BrowserWindow | null = null;
 let isDocumentDirty = false;
+const MAX_PDF_READ_BYTES = 512 * 1024 * 1024; // 512 MB guard
+const authorizedWritablePdfPaths = new Set<string>();
+
+function normalizeWinPath(p: string): string {
+  return path.resolve(p).toLowerCase();
+}
+
+function authorizePdfWritePath(filePath: string): void {
+  if (filePath && path.extname(filePath).toLowerCase() === '.pdf') {
+    authorizedWritablePdfPaths.add(normalizeWinPath(filePath));
+  }
+}
+
+function isAuthorizedPdfWritePath(filePath: string): boolean {
+  return authorizedWritablePdfPaths.has(normalizeWinPath(filePath));
+}
+
+export function isSafeExternalUrl(rawUrl: string): boolean {
+  if (typeof rawUrl !== 'string' || rawUrl.length > 2048) return false;
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol === 'https:') return true;
+    if (parsed.protocol === 'ms-windows-store:') return true;
+    if (
+      !app.isPackaged &&
+      parsed.protocol === 'http:' &&
+      (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')
+    ) {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+function assertTrustedIpcSender(event: Electron.IpcMainInvokeEvent): void {
+  if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) {
+    throw new Error('Pengirim IPC tidak diotorisasi.');
+  }
+}
 
 function resolveAppIcon(): string | undefined {
   const candidates = [
@@ -91,11 +132,21 @@ async function recordRecentFile(filePath: string): Promise<void> {
 
 async function readPdfPayload(filePath: string): Promise<OpenedFilePayload | null> {
   try {
-    const buf = await fs.readFile(filePath);
-    await recordRecentFile(filePath);
+    if (typeof filePath !== 'string' || !filePath.trim()) return null;
+    const resolved = path.resolve(filePath);
+    if (path.extname(resolved).toLowerCase() !== '.pdf') {
+      return null;
+    }
+    const stat = await fs.stat(resolved);
+    if (!stat.isFile() || stat.size > MAX_PDF_READ_BYTES) {
+      return null;
+    }
+    const buf = await fs.readFile(resolved);
+    authorizePdfWritePath(resolved);
+    await recordRecentFile(resolved);
     return {
-      filePath,
-      fileName: path.basename(filePath),
+      filePath: resolved,
+      fileName: path.basename(resolved),
       bytes: new Uint8Array(buf),
     };
   } catch {
@@ -357,7 +408,9 @@ function buildIndonesianMenu(): void {
         },
         { type: 'separator' },
         { label: 'Layar Penuh', role: 'togglefullscreen' },
-        { label: 'Alat Pengembang (DevTools)', role: 'toggleDevTools' },
+        ...(app.isPackaged
+          ? []
+          : ([{ label: 'Alat Pengembang (DevTools)', role: 'toggleDevTools' }] as Electron.MenuItemConstructorOptions[])),
       ],
     },
     {
@@ -403,7 +456,10 @@ async function createMainWindow(): Promise<void> {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
+      webSecurity: true,
+      allowRunningInsecureContent: false,
+      devTools: !app.isPackaged,
     },
   });
 
@@ -411,9 +467,33 @@ async function createMainWindow(): Promise<void> {
     mainWindow?.show();
   });
 
+  const allowedDevOrigin = process.env.ELECTRON_RENDERER_URL
+    ? (() => {
+        try {
+          return new URL(process.env.ELECTRON_RENDERER_URL).origin;
+        } catch {
+          return null;
+        }
+      })()
+    : null;
+
+  mainWindow.webContents.on('will-navigate', (event, navigationUrl) => {
+    if (!app.isPackaged && allowedDevOrigin && navigationUrl.startsWith(allowedDevOrigin)) {
+      return;
+    }
+    event.preventDefault();
+    if (isSafeExternalUrl(navigationUrl)) {
+      void shell.openExternal(navigationUrl);
+    }
+  });
+
+  mainWindow.webContents.on('will-attach-webview', (event) => {
+    event.preventDefault();
+  });
+
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith('https://') || url.startsWith('http://')) {
-      shell.openExternal(url);
+    if (isSafeExternalUrl(url)) {
+      void shell.openExternal(url);
     }
     return { action: 'deny' };
   });
@@ -487,10 +567,23 @@ async function createMainWindow(): Promise<void> {
   }
 }
 
+function resolveSafeChildFilePath(folderPath: string, rawFileName: string, forcePdfExt = false): string {
+  const baseFolder = path.resolve(folderPath);
+  const cleanedBase = path.basename(String(rawFileName || 'Dokumen')).replace(/[<>:"/\\|?*\x00-\x1f]+/g, '_').trim() || 'Dokumen';
+  const finalName = forcePdfExt && !cleanedBase.toLowerCase().endsWith('.pdf') ? `${cleanedBase}.pdf` : cleanedBase;
+  const candidate = path.resolve(baseFolder, finalName);
+  const rel = path.relative(baseFolder, candidate);
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) {
+    throw new Error('Nama file keluaran tidak aman.');
+  }
+  return candidate;
+}
+
 function registerIpcHandlers(): void {
   ipcMain.handle(
     'dialog:openPdfs',
-    async (_event, options?: { multi?: boolean; title?: string }): Promise<OpenedFilePayload[]> => {
+    async (event, options?: { multi?: boolean; title?: string }): Promise<OpenedFilePayload[]> => {
+      assertTrustedIpcSender(event);
       if (!mainWindow) return [];
       const res = await dialog.showOpenDialog(mainWindow, {
         title: options?.title ?? 'Pilih Dokumen PDF',
@@ -507,11 +600,13 @@ function registerIpcHandlers(): void {
     }
   );
 
-  ipcMain.handle('fs:readPdfByPath', async (_event, filePath: string) => {
+  ipcMain.handle('fs:readPdfByPath', async (event, filePath: string) => {
+    assertTrustedIpcSender(event);
     return readPdfPayload(filePath);
   });
 
-  ipcMain.handle('dialog:openImage', async (): Promise<OpenedImagePayload | null> => {
+  ipcMain.handle('dialog:openImage', async (event): Promise<OpenedImagePayload | null> => {
+    assertTrustedIpcSender(event);
     if (!mainWindow) return null;
     const res = await dialog.showOpenDialog(mainWindow, {
       title: 'Pilih Gambar atau Stempel',
@@ -522,7 +617,8 @@ function registerIpcHandlers(): void {
     return readImagePayload(res.filePaths[0]);
   });
 
-  ipcMain.handle('dialog:openMultiImages', async (): Promise<OpenedImagePayload[]> => {
+  ipcMain.handle('dialog:openMultiImages', async (event): Promise<OpenedImagePayload[]> => {
+    assertTrustedIpcSender(event);
     if (!mainWindow) return [];
     const res = await dialog.showOpenDialog(mainWindow, {
       title: 'Pilih Satu atau Beberapa Gambar untuk Dijadikan PDF',
@@ -540,12 +636,15 @@ function registerIpcHandlers(): void {
   ipcMain.handle(
     'dialog:savePdf',
     async (
-      _event,
+      event,
       payload: { bytes: Uint8Array; defaultPath?: string; forceDialog?: boolean }
     ): Promise<{ saved: boolean; filePath?: string; fileName?: string }> => {
+      assertTrustedIpcSender(event);
       let targetPath = payload.defaultPath;
+      const canSilentOverwrite =
+        Boolean(targetPath) && !payload.forceDialog && isAuthorizedPdfWritePath(targetPath!);
 
-      if (!targetPath || payload.forceDialog) {
+      if (!targetPath || payload.forceDialog || !canSilentOverwrite) {
         if (!mainWindow) return { saved: false };
         const res = await dialog.showSaveDialog(mainWindow, {
           title: 'Simpan Dokumen PDF',
@@ -562,12 +661,14 @@ function registerIpcHandlers(): void {
         targetPath += '.pdf';
       }
 
-      await fs.writeFile(targetPath, Buffer.from(payload.bytes));
-      await recordRecentFile(targetPath);
+      const resolvedTarget = path.resolve(targetPath);
+      await fs.writeFile(resolvedTarget, Buffer.from(payload.bytes));
+      authorizePdfWritePath(resolvedTarget);
+      await recordRecentFile(resolvedTarget);
       return {
         saved: true,
-        filePath: targetPath,
-        fileName: path.basename(targetPath),
+        filePath: resolvedTarget,
+        fileName: path.basename(resolvedTarget),
       };
     }
   );
@@ -575,9 +676,10 @@ function registerIpcHandlers(): void {
   ipcMain.handle(
     'dialog:saveSplitFiles',
     async (
-      _event,
+      event,
       payload: { files: Array<{ fileName: string; bytes: Uint8Array }> }
     ): Promise<{ saved: boolean; folderPath?: string; count: number }> => {
+      assertTrustedIpcSender(event);
       if (!mainWindow) return { saved: false, count: 0 };
       const res = await dialog.showOpenDialog(mainWindow, {
         title: 'Pilih Folder Tujuan untuk Hasil Split PDF',
@@ -588,8 +690,7 @@ function registerIpcHandlers(): void {
       }
       const folderPath = res.filePaths[0];
       for (const f of payload.files) {
-        const safeName = f.fileName.replace(/[<>:"/\\|?*]+/g, '_');
-        const dest = path.join(folderPath, safeName.endsWith('.pdf') ? safeName : `${safeName}.pdf`);
+        const dest = resolveSafeChildFilePath(folderPath, f.fileName, true);
         await fs.writeFile(dest, Buffer.from(f.bytes));
       }
       return { saved: true, folderPath, count: payload.files.length };
@@ -599,9 +700,10 @@ function registerIpcHandlers(): void {
   ipcMain.handle(
     'dialog:saveBinaryFilesToFolder',
     async (
-      _event,
+      event,
       payload: { files: Array<{ fileName: string; bytes: Uint8Array }>; title?: string }
     ): Promise<{ saved: boolean; folderPath?: string; count: number }> => {
+      assertTrustedIpcSender(event);
       if (!mainWindow) return { saved: false, count: 0 };
       const res = await dialog.showOpenDialog(mainWindow, {
         title: payload.title ?? 'Pilih Folder Tujuan Penyimpanan File',
@@ -612,8 +714,8 @@ function registerIpcHandlers(): void {
       }
       const folderPath = res.filePaths[0];
       for (const f of payload.files) {
-        const safeName = f.fileName.replace(/[<>:"/\\|?*]+/g, '_');
-        await fs.writeFile(path.join(folderPath, safeName), Buffer.from(f.bytes));
+        const dest = resolveSafeChildFilePath(folderPath, f.fileName, false);
+        await fs.writeFile(dest, Buffer.from(f.bytes));
       }
       return { saved: true, folderPath, count: payload.files.length };
     }
@@ -622,9 +724,10 @@ function registerIpcHandlers(): void {
   ipcMain.handle(
     'dialog:saveDocx',
     async (
-      _event,
+      event,
       payload: { bytes: Uint8Array; defaultPath?: string }
     ): Promise<{ saved: boolean; filePath?: string; fileName?: string }> => {
+      assertTrustedIpcSender(event);
       if (!mainWindow) return { saved: false };
       const res = await dialog.showSaveDialog(mainWindow, {
         title: 'Simpan Dokumen Microsoft Word (.docx)',
@@ -650,9 +753,10 @@ function registerIpcHandlers(): void {
   ipcMain.handle(
     'dialog:saveXlsx',
     async (
-      _event,
+      event,
       payload: { bytes: Uint8Array; defaultPath?: string }
     ): Promise<{ saved: boolean; filePath?: string; fileName?: string }> => {
+      assertTrustedIpcSender(event);
       if (!mainWindow) return { saved: false };
       const res = await dialog.showSaveDialog(mainWindow, {
         title: 'Simpan Spreadsheet Microsoft Excel (.xlsx)',
@@ -678,9 +782,10 @@ function registerIpcHandlers(): void {
   ipcMain.handle(
     'window:printPdf',
     async (
-      _event,
+      event,
       payload: { bytes: Uint8Array; documentName?: string }
     ): Promise<{ printed: boolean }> => {
+      assertTrustedIpcSender(event);
       try {
         const tempPdfPath = path.join(
           app.getPath('temp'),
@@ -696,8 +801,15 @@ function registerIpcHandlers(): void {
           autoHideMenuBar: true,
           webPreferences: {
             plugins: true,
+            contextIsolation: true,
+            nodeIntegration: false,
+            sandbox: true,
+            devTools: false,
           },
         });
+
+        printWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+        printWin.webContents.on('will-navigate', (e) => e.preventDefault());
 
         await printWin.loadURL(pathToFileURL(tempPdfPath).toString());
 
@@ -715,7 +827,7 @@ function registerIpcHandlers(): void {
   ipcMain.handle(
     'ocr:recognizePage',
     async (
-      _event,
+      event,
       payload: {
         imageBytes: Uint8Array;
         lang: OcrLanguageCode;
@@ -723,11 +835,13 @@ function registerIpcHandlers(): void {
         dpi?: number;
       }
     ) => {
+      assertTrustedIpcSender(event);
       return recognizePageImageOffline(payload);
     }
   );
 
-  ipcMain.handle('recent:list', async () => {
+  ipcMain.handle('recent:list', async (event) => {
+    assertTrustedIpcSender(event);
     const list = await loadRecentFiles();
     const existing = list.filter((item) => fsSync.existsSync(item.filePath));
     if (existing.length !== list.length) {
@@ -736,7 +850,8 @@ function registerIpcHandlers(): void {
     return sortRecentEntries(existing);
   });
 
-  ipcMain.handle('recent:togglePin', async (_event, filePath: string) => {
+  ipcMain.handle('recent:togglePin', async (event, filePath: string) => {
+    assertTrustedIpcSender(event);
     const list = await loadRecentFiles();
     const updated = list.map((item) =>
       item.filePath.toLowerCase() === filePath.toLowerCase()
@@ -747,20 +862,25 @@ function registerIpcHandlers(): void {
     return sortRecentEntries(updated.filter((item) => fsSync.existsSync(item.filePath)));
   });
 
-  ipcMain.handle('shell:showInFolder', (_event, filePath: string) => {
-    if (filePath && fsSync.existsSync(filePath)) {
-      shell.showItemInFolder(filePath);
+  ipcMain.handle('shell:showInFolder', (event, filePath: string) => {
+    assertTrustedIpcSender(event);
+    if (typeof filePath !== 'string' || !filePath.trim()) return;
+    const resolved = path.resolve(filePath);
+    if (fsSync.existsSync(resolved)) {
+      shell.showItemInFolder(resolved);
     }
   });
 
-  ipcMain.handle('recent:remove', async (_event, filePath: string) => {
+  ipcMain.handle('recent:remove', async (event, filePath: string) => {
+    assertTrustedIpcSender(event);
     const list = await loadRecentFiles();
     const next = list.filter((item) => item.filePath.toLowerCase() !== filePath.toLowerCase());
     await saveRecentFiles(next);
     return sortRecentEntries(next);
   });
 
-  ipcMain.handle('recent:clear', async (_event, includePinned?: boolean) => {
+  ipcMain.handle('recent:clear', async (event, includePinned?: boolean) => {
+    assertTrustedIpcSender(event);
     const list = await loadRecentFiles();
     const kept = includePinned ? [] : list.filter((item) => item.pinned);
     await saveRecentFiles(kept);
@@ -769,15 +889,17 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle(
     'window:setDirty',
-    (_event, payload: { isDirty: boolean; title?: string }) => {
-      isDocumentDirty = payload.isDirty;
-      if (mainWindow && !mainWindow.isDestroyed() && payload.title) {
-        mainWindow.setTitle(payload.title);
+    (event, payload: { isDirty: boolean; title?: string }) => {
+      assertTrustedIpcSender(event);
+      isDocumentDirty = Boolean(payload?.isDirty);
+      if (mainWindow && !mainWindow.isDestroyed() && typeof payload?.title === 'string') {
+        mainWindow.setTitle(payload.title.slice(0, 200));
       }
     }
   );
 
-  ipcMain.handle('app:getStartupPdf', async () => {
+  ipcMain.handle('app:getStartupPdf', async (event) => {
+    assertTrustedIpcSender(event);
     const pdfArg = process.argv
       .slice(1)
       .find((arg) => !arg.startsWith('-') && arg.toLowerCase().endsWith('.pdf'));
@@ -787,17 +909,20 @@ function registerIpcHandlers(): void {
     return null;
   });
 
-  ipcMain.handle('shell:openExternal', async (_event, rawUrl: string) => {
-    if (typeof rawUrl === 'string' && (rawUrl.startsWith('https://') || rawUrl.startsWith('http://'))) {
+  ipcMain.handle('shell:openExternal', async (event, rawUrl: string) => {
+    assertTrustedIpcSender(event);
+    if (isSafeExternalUrl(rawUrl)) {
       await shell.openExternal(rawUrl);
     }
   });
 
-  ipcMain.handle('update:check', async () => {
+  ipcMain.handle('update:check', async (event) => {
+    assertTrustedIpcSender(event);
     return checkForAppUpdates();
   });
 
-  ipcMain.handle('update:download', async (_event, asset: UpdateAssetInfo) => {
+  ipcMain.handle('update:download', async (event, asset: UpdateAssetInfo) => {
+    assertTrustedIpcSender(event);
     return downloadUpdateAsset({
       asset,
       onProgress: (progress) => {
@@ -808,11 +933,13 @@ function registerIpcHandlers(): void {
     });
   });
 
-  ipcMain.handle('update:cancelDownload', () => {
+  ipcMain.handle('update:cancelDownload', (event) => {
+    assertTrustedIpcSender(event);
     cancelActiveUpdateDownload();
   });
 
-  ipcMain.handle('update:installAndRestart', async (_event, downloadedFilePath?: string) => {
+  ipcMain.handle('update:installAndRestart', async (event, downloadedFilePath?: string) => {
+    assertTrustedIpcSender(event);
     return applyDownloadedUpdateAndRestart({
       downloadedFilePath,
       onBeforeQuit: () => {
@@ -848,6 +975,13 @@ if (!gotSingleInstanceLock) {
     if (process.platform === 'win32') {
       app.setAppUserModelId('com.hmwstudios.pdfstudio');
     }
+
+    // Tolak seluruh permintaan izin perangkat keras/sensor (kamera, mikrofon, geolokasi, USB, notifikasi, dll.)
+    session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => {
+      callback(false);
+    });
+    session.defaultSession.setPermissionCheckHandler(() => false);
+
     buildIndonesianMenu();
     registerIpcHandlers();
     await createMainWindow();

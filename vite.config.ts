@@ -8,9 +8,39 @@ const pkgJson = JSON.parse(
   fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf-8')
 ) as { version: string };
 
+const PRODUCTION_CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'wasm-unsafe-eval' blob:",
+  "worker-src 'self' blob:",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "font-src 'self' data:",
+  "connect-src 'self' blob: data:",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'none'",
+].join('; ');
+
 export default defineConfig({
   base: './',
-  plugins: [react()],
+  plugins: [
+    react(),
+    {
+      name: 'hmw-strict-production-csp',
+      transformIndexHtml: {
+        order: 'post',
+        handler(html, ctx) {
+          if (ctx.server) {
+            return html;
+          }
+          return html.replace(
+            /<meta\s+http-equiv="Content-Security-Policy"\s+content="[^"]*"\s*\/?>/i,
+            `<meta http-equiv="Content-Security-Policy" content="${PRODUCTION_CSP}" />`
+          );
+        },
+      },
+    },
+  ],
   define: {
     __APP_VERSION__: JSON.stringify(pkgJson.version),
   },

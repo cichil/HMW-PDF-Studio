@@ -1,6 +1,6 @@
 {
   "name": "hmw-pdf-studio",
-  "version": "2.3.0",
+  "version": "2.3.1",
   "license": "MIT",
   "description": "HMW PDF Studio — Offline Desktop PDF Reader, Editor & OCR Converter by HMW Studios",
   "author": "Hermawan Wiryana (HMW Studios)",
@@ -52,6 +52,9 @@
     "vite": "^8.4.2",
     "vitest": "^5.1.2"
   },
+  "overrides": {
+    "tar": "^8.1.7"
+  },
   "build": {
     "appId": "com.hmwstudios.pdfstudio",
     "productName": "HMW PDF Studio",
@@ -61,6 +64,14 @@
       "en-US",
       "id"
     ],
+    "electronFuses": {
+      "runAsNode": false,
+      "enableCookieEncryption": true,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true
+    },
     "afterPack": "scripts/afterPack.cjs",
     "files": [
       "dist/**/*",

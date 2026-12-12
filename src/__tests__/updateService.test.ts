@@ -4,6 +4,8 @@ import {
   compareSemver,
   isAllowedUpdateDownloadUrl,
   parseSemver,
+  parseSha256Digest,
+  parseSha256SumsFile,
   pickBestWindowsAsset,
 } from '@/lib/updateHelpers';
 import { useDocumentStore } from '@/store/useDocumentStore';
@@ -120,5 +122,39 @@ describe('Auto-Update Semver, Security & Portable Self-Updater Helpers', () => {
     expect(useDocumentStore.getState().skippedUpdateVersion).toBe('2.3.0');
     expect(useDocumentStore.getState().updateBannerDismissed).toBe(true);
     expect(useDocumentStore.getState().updateModalOpen).toBe(false);
+  });
+
+  it('extracts and validates cryptographic SHA-256 digests from GitHub API and SHA256SUMS.txt', () => {
+    const validHex = 'a3f1e9c2b4d678901234567890abcdef1234567890abcdef1234567890abcdef';
+    expect(parseSha256Digest(`sha256:${validHex.toUpperCase()}`)).toBe(validHex);
+    expect(parseSha256Digest(validHex)).toBe(validHex);
+    expect(parseSha256Digest('sha256:not-a-valid-hash')).toBeUndefined();
+    expect(parseSha256Digest('1234')).toBeUndefined();
+
+    const sumsContent = [
+      '# HMW PDF Studio Release Checksums',
+      `${validHex}  HMW-PDF-Studio-2.3.1-Setup.exe`,
+      'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb *release/HMW-PDF-Studio-2.3.1-Portable.exe',
+    ].join('\n');
+
+    expect(parseSha256SumsFile(sumsContent, 'HMW-PDF-Studio-2.3.1-Setup.exe')).toBe(validHex);
+    expect(parseSha256SumsFile(sumsContent, 'HMW-PDF-Studio-2.3.1-Portable.exe')).toBe(
+      'b'.repeat(64)
+    );
+    expect(parseSha256SumsFile(sumsContent, 'Unknown.exe')).toBeUndefined();
+
+    const assetWithDigest = pickBestWindowsAsset(
+      [
+        {
+          name: 'HMW-PDF-Studio-2.3.1-Setup.exe',
+          browser_download_url:
+            'https://github.com/cichil/HMW-PDF-Studio/releases/download/v2.3.1/HMW-PDF-Studio-2.3.1-Setup.exe',
+          size: 103_000_000,
+          digest: `sha256:${validHex}`,
+        },
+      ],
+      'installer'
+    );
+    expect(assetWithDigest?.sha256).toBe(validHex);
   });
 });

@@ -20,6 +20,40 @@ export interface GitHubReleaseAssetLike {
   name?: string;
   browser_download_url?: string;
   size?: number;
+  digest?: string | null;
+}
+
+/**
+ * Mengurai nilai digest SHA-256 (mis. "sha256:64hex..." dari GitHub Releases API atau string 64-hex murni).
+ */
+export function parseSha256Digest(raw?: string | null): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim().toLowerCase();
+  const hex = trimmed.startsWith('sha256:') ? trimmed.slice(7).trim() : trimmed;
+  return /^[a-f0-9]{64}$/.test(hex) ? hex : undefined;
+}
+
+/**
+ * Mengekstrak checksum SHA-256 untuk nama berkas tertentu dari isi berkas SHA256SUMS.txt.
+ */
+export function parseSha256SumsFile(
+  sumsText: string | null | undefined,
+  targetFileName: string
+): string | undefined {
+  if (!sumsText || !targetFileName) return undefined;
+  const needle = targetFileName.trim().toLowerCase();
+  for (const rawLine of sumsText.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    const match = line.match(/^([a-fA-F0-9]{64})\s+\*?(.+)$/);
+    if (!match) continue;
+    const hash = match[1].toLowerCase();
+    const filePart = match[2].trim().replace(/^.*[\\/]/, '').toLowerCase();
+    if (filePart === needle) {
+      return hash;
+    }
+  }
+  return undefined;
 }
 
 /**
@@ -103,10 +137,12 @@ export function pickBestWindowsAsset(
         exeAssets.find((a) => /hmw-pdf-studio.*setup\.exe$/i.test(a.name!)) ??
         exeAssets[0];
 
+  const sha256 = parseSha256Digest(preferred.digest);
   return {
     fileName: preferred.name!,
     downloadUrl: preferred.browser_download_url!,
     sizeBytes: Number(preferred.size) || 0,
+    ...(sha256 ? { sha256 } : {}),
   };
 }
 

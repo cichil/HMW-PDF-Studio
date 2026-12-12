@@ -62,6 +62,7 @@ export interface UpdateAssetInfo {
   fileName: string;
   downloadUrl: string;
   sizeBytes: number;
+  sha256?: string;
 }
 
 export interface UpdateCheckResult {

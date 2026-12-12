@@ -78,6 +78,20 @@ jobs:
           npm run package:win
           npm run package:store
 
+      - name: Generate cryptographic SHA256SUMS.txt for release artifacts
+        if: steps.meta.outputs.should_release == 'true'
+        shell: pwsh
+        run: |
+          $lines = Get-ChildItem -Path "release" -File |
+            Where-Object { $_.Name -match '^HMW-PDF-Studio-.*\.(exe|appx)$' } |
+            Sort-Object Name |
+            ForEach-Object {
+              $h = (Get-FileHash -Path $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+              "$h  $($_.Name)"
+            }
+          $lines | Set-Content -Path "release/SHA256SUMS.txt" -Encoding utf8
+          Get-Content "release/SHA256SUMS.txt"
+
       - name: Publish GitHub Release & Attach Setup + Portable .exe + Store .appx
         if: steps.meta.outputs.should_release == 'true'
         uses: softprops/action-gh-release@v2
@@ -90,3 +104,4 @@ jobs:
             release/HMW-PDF-Studio-*-Setup.exe
             release/HMW-PDF-Studio-*-Portable.exe
             release/HMW-PDF-Studio-*-Store.appx
+            release/SHA256SUMS.txt

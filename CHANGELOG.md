@@ -2,6 +2,19 @@
 
 Seluruh perubahan penting pada proyek **HMW PDF Studio** (*by **HMW Studios***) didokumentasikan di file ini.
 
+## [2.3.1] - 2026-12-12
+
+### Diperkuat (Security Hardening — Sandbox OS, CSP Ketat, Electron Fuses & SHA-256 Auto-Updater)
+- **Chromium OS Sandbox Penuh & Lockdown Navigasi/Izin (`electron/main.ts`)**:
+  - Mengaktifkan `sandbox: true`, `webSecurity: true`, dan `allowRunningInsecureContent: false` pada jendela utama serta pratinjau cetak, mematikan DevTools pada build produksi (`app.isPackaged`), memblokir `will-navigate` / `will-attach-webview`, serta menolak seluruh permintaan izin perangkat keras/sensor (`setPermissionRequestHandler` → `false`).
+  - Memperketat seluruh handler IPC dengan verifikasi pengirim tepercaya (`assertTrustedIpcSender`), otorisasi *path* penulisan PDF anti-penimpaan sembarang file, pencegahan *path traversal* saat ekspor multi-file, dan whitelist protokol eksternal (`https:` / `ms-windows-store:`).
+- **Content-Security-Policy (CSP) Produksi Ketat (`vite.config.ts`)**:
+  - Menghapus `'unsafe-inline'`, `'unsafe-eval'`, dan koneksi localhost dev dari `script-src`/`connect-src` pada `dist/index.html` produksi (`script-src 'self' 'wasm-unsafe-eval' blob:; object-src 'none'; base-uri 'self'; form-action 'none'`).
+- **Verifikasi Integritas Kriptografi `SHA-256` & Anti-TOCTOU pada Auto-Updater (`electron/updateService.ts`, `src/lib/updateHelpers.ts` & `.github/workflows/release.yml`)**:
+  - Menghitung & mencocokkan checksum `SHA-256` secara *streaming* terhadap digest GitHub Releases / `SHA256SUMS.txt` saat mengunduh pembaruan, serta memverifikasi ulang hash `SHA-256` tepat sebelum meluncurkan installer.
+- **Kunci *Electron Fuses* Anti-Penyalahgunaan Binary (`package.json`)**:
+  - Mematikan `runAsNode` (`ELECTRON_RUN_AS_NODE`), `enableNodeOptionsEnvironmentVariable` (`NODE_OPTIONS`), dan `enableNodeCliInspectArguments` (`--inspect`), serta mengaktifkan `enableCookieEncryption`, `enableEmbeddedAsarIntegrityValidation`, dan `onlyLoadAppFromAsar`.
+
 ## [2.3.0] - 2026-12-12
 
 ### Dioptimalkan (Pemangkasan Ukuran Installer, Disk Footprint & Startup Cold-Boot — Opsi A)

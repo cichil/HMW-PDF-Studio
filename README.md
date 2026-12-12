@@ -1,4 +1,4 @@
-# HMW PDF Studio v2.3.0 — oleh HMW Studios
+# HMW PDF Studio v2.3.1 — oleh HMW Studios
 
 Aplikasi desktop Windows (**HMW PDF Studio**, bagian dari **HMW Studios**) berbasis **Electron + React 19 + TypeScript** dengan antarmuka **Soft Pastel & Ink `#15161b` Glassmorphism** yang ringkas dan modern (Header 1 Baris, *Floating Edit Dock*, Kapsul Navigasi Bawah, *Command Palette* `Ctrl+K`, dan Mode Baca Fokus) untuk membaca, mengedit, mengompresi, melindungi, membandingkan, dan mengonversi dokumen PDF secara **100% lokal (offline)**.
 
