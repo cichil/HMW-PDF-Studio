@@ -1,6 +1,5 @@
 import { PDFDocument } from '@cantoo/pdf-lib';
 import { strToU8, zipSync } from 'fflate';
-import { createWorker } from 'tesseract.js';
 import type { LoadedSourcePdf, VirtualPage } from '@/types/pdf';
 import type { OcrWordBox } from '@/types/electron';
 import { getEffectiveRotation } from '@/lib/coordinates';
@@ -378,6 +377,7 @@ export async function convertVirtualPagesToExcelXlsx(params: {
         });
         words = res.words ?? [];
       } else {
+        const { createWorker } = await import('tesseract.js');
         const worker = await createWorker(lang.split('+'));
         try {
           await worker.setParameters({

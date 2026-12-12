@@ -1,5 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { PDFDocument } from '@cantoo/pdf-lib';
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import {
   useDocumentStore,
   type DocumentTabSession,
@@ -9,7 +8,6 @@ import {
   normalizeImageDataUrlToPngOrJpeg,
   PdfPasswordRequiredError,
 } from '@/lib/pdfLoader';
-import { exportVirtualDocumentToPdfBytes } from '@/lib/pdfExporter';
 import type { MergePosition } from '@/types/pdf';
 import type { MenuActionType } from '@/types/electron';
 import { WelcomeScreen } from '@/components/WelcomeScreen';
@@ -17,28 +15,60 @@ import { DocumentTabsBar } from '@/components/DocumentTabsBar';
 import { TopToolbar } from '@/components/TopToolbar';
 import { FloatingEditDock } from '@/components/FloatingEditDock';
 import { FloatingBottomDock } from '@/components/FloatingBottomDock';
-import { CommandPaletteModal } from '@/components/CommandPaletteModal';
 import { SidebarThumbnails } from '@/components/SidebarThumbnails';
 import { PdfViewport } from '@/components/PdfViewport';
 import { PropertiesPanel } from '@/components/PropertiesPanel';
-import { SignatureModal } from '@/components/SignatureModal';
-import { SplitExtractModal } from '@/components/SplitExtractModal';
-import { PageGridModal } from '@/components/PageGridModal';
 import { SearchBar } from '@/components/SearchBar';
-import { ExportWordOcrModal } from '@/components/ExportWordOcrModal';
-import { ProtectPdfModal } from '@/components/ProtectPdfModal';
-import { HistoryModal } from '@/components/HistoryModal';
-import { CompressPdfModal } from '@/components/CompressPdfModal';
-import { WatermarkPageNumModal } from '@/components/WatermarkPageNumModal';
-import { ConvertSuiteModal } from '@/components/ConvertSuiteModal';
-import { CropPageModal } from '@/components/CropPageModal';
-import { StampModal } from '@/components/StampModal';
-import { ComparePdfModal } from '@/components/ComparePdfModal';
-import { UpdateModal, UpdateNotificationToast } from '@/components/UpdateModal';
-import {
-  PasswordPromptModal,
-  type PasswordPromptState,
-} from '@/components/PasswordPromptModal';
+import type { PasswordPromptState } from '@/components/PasswordPromptModal';
+
+const CommandPaletteModal = lazy(() =>
+  import('@/components/CommandPaletteModal').then((m) => ({ default: m.CommandPaletteModal }))
+);
+const SignatureModal = lazy(() =>
+  import('@/components/SignatureModal').then((m) => ({ default: m.SignatureModal }))
+);
+const SplitExtractModal = lazy(() =>
+  import('@/components/SplitExtractModal').then((m) => ({ default: m.SplitExtractModal }))
+);
+const PageGridModal = lazy(() =>
+  import('@/components/PageGridModal').then((m) => ({ default: m.PageGridModal }))
+);
+const ExportWordOcrModal = lazy(() =>
+  import('@/components/ExportWordOcrModal').then((m) => ({ default: m.ExportWordOcrModal }))
+);
+const ProtectPdfModal = lazy(() =>
+  import('@/components/ProtectPdfModal').then((m) => ({ default: m.ProtectPdfModal }))
+);
+const HistoryModal = lazy(() =>
+  import('@/components/HistoryModal').then((m) => ({ default: m.HistoryModal }))
+);
+const CompressPdfModal = lazy(() =>
+  import('@/components/CompressPdfModal').then((m) => ({ default: m.CompressPdfModal }))
+);
+const WatermarkPageNumModal = lazy(() =>
+  import('@/components/WatermarkPageNumModal').then((m) => ({ default: m.WatermarkPageNumModal }))
+);
+const ConvertSuiteModal = lazy(() =>
+  import('@/components/ConvertSuiteModal').then((m) => ({ default: m.ConvertSuiteModal }))
+);
+const CropPageModal = lazy(() =>
+  import('@/components/CropPageModal').then((m) => ({ default: m.CropPageModal }))
+);
+const StampModal = lazy(() =>
+  import('@/components/StampModal').then((m) => ({ default: m.StampModal }))
+);
+const ComparePdfModal = lazy(() =>
+  import('@/components/ComparePdfModal').then((m) => ({ default: m.ComparePdfModal }))
+);
+const UpdateModal = lazy(() =>
+  import('@/components/UpdateModal').then((m) => ({ default: m.UpdateModal }))
+);
+const UpdateNotificationToast = lazy(() =>
+  import('@/components/UpdateModal').then((m) => ({ default: m.UpdateNotificationToast }))
+);
+const PasswordPromptModal = lazy(() =>
+  import('@/components/PasswordPromptModal').then((m) => ({ default: m.PasswordPromptModal }))
+);
 
 function downloadBytesInBrowser(bytes: Uint8Array, fileName: string) {
   const blob = new Blob([bytes.slice()], { type: 'application/pdf' });
@@ -60,6 +90,21 @@ export const App: React.FC = () => {
   const propertiesOpen = useDocumentStore((s) => s.propertiesOpen);
   const editModeOpen = useDocumentStore((s) => s.editModeOpen);
   const focusMode = useDocumentStore((s) => s.focusMode);
+  const commandPaletteOpen = useDocumentStore((s) => s.commandPaletteOpen);
+  const signatureModalOpen = useDocumentStore((s) => s.signatureModalOpen);
+  const splitModalOpen = useDocumentStore((s) => s.splitModalOpen);
+  const gridModalOpen = useDocumentStore((s) => s.gridModalOpen);
+  const wordOcrModalOpen = useDocumentStore((s) => s.wordOcrModalOpen);
+  const protectModalOpen = useDocumentStore((s) => s.protectModalOpen);
+  const historyModalOpen = useDocumentStore((s) => s.historyModalOpen);
+  const compressModalOpen = useDocumentStore((s) => s.compressModalOpen);
+  const watermarkModalOpen = useDocumentStore((s) => s.watermarkModalOpen);
+  const convertSuiteModalOpen = useDocumentStore((s) => s.convertSuiteModalOpen);
+  const cropModalOpen = useDocumentStore((s) => s.cropModalOpen);
+  const stampModalOpen = useDocumentStore((s) => s.stampModalOpen);
+  const compareModalOpen = useDocumentStore((s) => s.compareModalOpen);
+  const updateModalOpen = useDocumentStore((s) => s.updateModalOpen);
+  const hasUpdateAvailable = useDocumentStore((s) => Boolean(s.updateInfo?.hasUpdate));
   const toastMessage = useDocumentStore((s) => s.toastMessage);
   const clearToast = useDocumentStore((s) => s.clearToast);
   const showToast = useDocumentStore((s) => s.showToast);
@@ -304,6 +349,7 @@ export const App: React.FC = () => {
   );
 
   const handleCreateBlankPdf = useCallback(async () => {
+    const { PDFDocument } = await import('@cantoo/pdf-lib');
     const doc = await PDFDocument.create();
     doc.addPage([595.28, 841.89]);
     const bytes = await doc.save();
@@ -343,6 +389,7 @@ export const App: React.FC = () => {
       if (state.pages.length === 0) return;
 
       try {
+        const { exportVirtualDocumentToPdfBytes } = await import('@/lib/pdfExporter');
         const exportedBytes = await exportVirtualDocumentToPdfBytes(
           state.pages,
           state.sources,
@@ -386,6 +433,7 @@ export const App: React.FC = () => {
     if (state.pages.length === 0) return;
 
     try {
+      const { exportVirtualDocumentToPdfBytes } = await import('@/lib/pdfExporter');
       const printBytes = await exportVirtualDocumentToPdfBytes(
         state.pages,
         state.sources,
@@ -884,28 +932,32 @@ export const App: React.FC = () => {
         </>
       )}
 
-      <CommandPaletteModal
-        onOpenPdf={handleOpenPdf}
-        onMergePdf={handleMergePdf}
-        onSavePdf={handleSavePdf}
-        onPrintPdf={handlePrintPdf}
-        onInsertImage={handleInsertImage}
-      />
-      <SignatureModal />
-      <SplitExtractModal />
-      <PageGridModal onMergePdf={handleMergePdf} />
-      <ExportWordOcrModal />
-      <ProtectPdfModal onSaveNow={handleSavePdf} />
-      <HistoryModal onOpenRecentPath={handleOpenRecentPath} />
-      <CompressPdfModal />
-      <WatermarkPageNumModal />
-      <ConvertSuiteModal />
-      <CropPageModal />
-      <StampModal />
-      <ComparePdfModal />
-      <UpdateModal />
-      <UpdateNotificationToast />
-      <PasswordPromptModal promptState={passwordPrompt} />
+      <Suspense fallback={null}>
+        {commandPaletteOpen && (
+          <CommandPaletteModal
+            onOpenPdf={handleOpenPdf}
+            onMergePdf={handleMergePdf}
+            onSavePdf={handleSavePdf}
+            onPrintPdf={handlePrintPdf}
+            onInsertImage={handleInsertImage}
+          />
+        )}
+        {signatureModalOpen && <SignatureModal />}
+        {splitModalOpen && <SplitExtractModal />}
+        {gridModalOpen && <PageGridModal onMergePdf={handleMergePdf} />}
+        {wordOcrModalOpen && <ExportWordOcrModal />}
+        {protectModalOpen && <ProtectPdfModal onSaveNow={handleSavePdf} />}
+        {historyModalOpen && <HistoryModal onOpenRecentPath={handleOpenRecentPath} />}
+        {compressModalOpen && <CompressPdfModal />}
+        {watermarkModalOpen && <WatermarkPageNumModal />}
+        {convertSuiteModalOpen && <ConvertSuiteModal />}
+        {cropModalOpen && <CropPageModal />}
+        {stampModalOpen && <StampModal />}
+        {compareModalOpen && <ComparePdfModal />}
+        {updateModalOpen && <UpdateModal />}
+        {hasUpdateAvailable && <UpdateNotificationToast />}
+        {passwordPrompt && <PasswordPromptModal promptState={passwordPrompt} />}
+      </Suspense>
 
       {isDraggingFile && (
         <div className="drop-overlay">

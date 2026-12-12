@@ -1,5 +1,4 @@
 import { degrees, PDFDocument, rgb, StandardFonts } from '@cantoo/pdf-lib';
-import { createWorker } from 'tesseract.js';
 import type { LoadedSourcePdf, RotationAngle, VirtualPage } from '@/types/pdf';
 import type { OcrWordBox } from '@/types/electron';
 import {
@@ -72,6 +71,7 @@ async function runOcrWords(
     return res.words ?? [];
   }
 
+  const { createWorker } = await import('tesseract.js');
   const worker = await createWorker(lang.split('+'));
   try {
     await worker.setParameters({

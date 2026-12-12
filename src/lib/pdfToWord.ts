@@ -15,7 +15,6 @@ import {
   TextRun,
   WidthType,
 } from 'docx';
-import { createWorker } from 'tesseract.js';
 import type { VirtualPage } from '@/types/pdf';
 import type { OcrWordBox } from '@/types/electron';
 import { getEffectiveRotation } from '@/lib/coordinates';
@@ -409,6 +408,7 @@ async function runOcrWithWordsOnPngBytes(
     });
   }
 
+  const { createWorker } = await import('tesseract.js');
   const worker = await createWorker(lang.split('+'));
   try {
     await worker.setParameters({

@@ -22,7 +22,44 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     emptyOutDir: true,
-    target: 'esnext',
+    target: 'es2022',
+    sourcemap: false,
+    chunkSizeWarningLimit: 900,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          const norm = id.replace(/\\/g, '/');
+          if (norm.includes('/node_modules/pdfjs-dist/')) {
+            return 'pdfjs-vendor';
+          }
+          if (
+            norm.includes('/node_modules/@cantoo/pdf-lib/') ||
+            norm.includes('/node_modules/pdf-lib/')
+          ) {
+            return 'pdf-edit-vendor';
+          }
+          if (
+            norm.includes('/node_modules/docx/') ||
+            norm.includes('/node_modules/fflate/')
+          ) {
+            return 'office-vendor';
+          }
+          if (norm.includes('/node_modules/tesseract.js/')) {
+            return 'tesseract-fallback';
+          }
+          if (
+            norm.includes('/node_modules/react/') ||
+            norm.includes('/node_modules/react-dom/') ||
+            norm.includes('/node_modules/zustand/') ||
+            norm.includes('/node_modules/lucide-react/') ||
+            norm.includes('/node_modules/@dnd-kit/')
+          ) {
+            return 'ui-vendor';
+          }
+          return undefined;
+        },
+      },
+    },
   },
   optimizeDeps: {
     include: ['@cantoo/pdf-lib'],

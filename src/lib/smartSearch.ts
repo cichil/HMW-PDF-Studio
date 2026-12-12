@@ -1,4 +1,3 @@
-import { createWorker } from 'tesseract.js';
 import type {
   NormalizedHighlightRect,
   SearchMatch,
@@ -520,6 +519,7 @@ async function runOcrWordIndexingForPage(
     });
     words = res.words ?? [];
   } else {
+    const { createWorker } = await import('tesseract.js');
     const worker = await createWorker(lang.split('+'));
     try {
       await worker.setParameters({

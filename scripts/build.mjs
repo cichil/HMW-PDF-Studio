@@ -36,6 +36,9 @@ async function runBuild() {
     format: 'cjs',
     external: ['electron'],
     minify: true,
+    treeShaking: true,
+    legalComments: 'none',
+    drop: ['debugger'],
     logLevel: 'info',
   };
 

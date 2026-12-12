@@ -2,6 +2,17 @@
 
 Seluruh perubahan penting pada proyek **HMW PDF Studio** (*by **HMW Studios***) didokumentasikan di file ini.
 
+## [2.3.0] - 2026-12-12
+
+### Dioptimalkan (Pemangkasan Ukuran Installer, Disk Footprint & Startup Cold-Boot — Opsi A)
+- **Pemangkasan Runtime Electron & Kompresi Solid Maksimum (`package.json` & `scripts/afterPack.cjs`)**:
+  - Memangkas 53 berkas bahasa Chromium `locales/*.pak` yang tidak terpakai (menyisakan `id.pak` & `en-US.pak` saja, hemat ~`47.1 MB` di disk) serta kompiler shader WebGPU 3D `dxcompiler.dll` yang tidak digunakan pembaca PDF 2D (hemat ~`24.6 MB` di disk).
+  - Mengaktifkan kompresi solid 7-Zip LZMA2 Ultra (`compression: "maximum"` + `nsis.differentialPackage: false`) sehingga ukuran `Setup.exe`, `Portable.exe`, dan `Store.appx` jauh lebih ramping.
+- **Deduplikasi Aset `app.asar` & Optimalisasi Ikon UI (`src/lib/pdfLoader.ts` & `src/assets/hmw-icon.png`)**:
+  - Menghapus duplikasi bundel `pdf.worker.min.mjs` (`-1.24 MB`), merampingkan ikon UI `hmw-icon.png` ke `128x128` HiDPI (`163 KB` → `19.5 KB`), serta meniadakan penyalinan ganda folder `resources/` di dalam `app.asar`.
+- **Code-Splitting Vite 8 & Lazy-Loading 15 Modal (`src/App.tsx` & `vite.config.ts`)**:
+  - Memecah ke-15 modal fitur serta pustaka ekspor berat (`@cantoo/pdf-lib`, `docx`, `xlsx`, dan *fallback* browser `tesseract.js`) menggunakan `React.lazy` dan dynamic `import()`, memangkas ukuran bundel JS *startup* utama (`index.js`) dari `1,892.45 KB` menjadi `160.70 KB` (**-91.5%**) untuk waktu *cold-boot* lebih instan.
+
 ## [2.2.3] - 2026-12-10
 
 ### Diperbarui (Identitas Resmi Partner Center Microsoft Store)

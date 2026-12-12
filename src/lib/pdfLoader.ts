@@ -1,7 +1,6 @@
 import * as pdfjsLib from 'pdfjs-dist';
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from 'pdfjs-dist';
 import PdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?worker';
-import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type {
   LoadedSourcePdf,
   PdfFormField,
@@ -16,11 +15,7 @@ let workerInitialized = false;
 
 export function ensurePdfWorker(): void {
   if (workerInitialized || typeof window === 'undefined') return;
-  try {
-    pdfjsLib.GlobalWorkerOptions.workerPort = new PdfWorker();
-  } catch {
-    pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
-  }
+  pdfjsLib.GlobalWorkerOptions.workerPort = new PdfWorker();
   workerInitialized = true;
 }
 
