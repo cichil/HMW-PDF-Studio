@@ -2,6 +2,12 @@
 
 Seluruh perubahan penting pada proyek **HMW PDF Studio** (*by **HMW Studios***) didokumentasikan di file ini.
 
+## [2.4.1] - 2026-12-14
+
+### Diperbaiki (Perbaikan Layout & Scroll Layar Sambutan saat Daftar Riwayat Panjang)
+- **Perbaikan Terpotongnya Bagian Atas `WelcomeScreen` (`src/styles/global.css`)**:
+  - Mengubah tata letak `.welcome-container` dan `.welcome-card` dari `align-items: center` horizontal menjadi `flex-direction: column` dengan `min-height: 0` dan `margin-top/bottom: auto`, sehingga bilah judul **HMW PDF Studio** dan area **Tarik & Lepas Dokumen PDF ke Sini** tidak pernah lagi tertutup/terpotong di bagian atas layar laptop (720p / 125%–150% DPI) ketika daftar **Riwayat Dokumen Terakhir** berisi banyak file, serta dapat digulir (*scroll*) secara penuh dari paling atas hingga paling bawah.
+
 ## [2.4.0] - 2026-12-14
 
 ### Ditambahkan (Ubah Teks PDF Langsung di Tempat & Pengenalan Hyperlink Otomatis)
