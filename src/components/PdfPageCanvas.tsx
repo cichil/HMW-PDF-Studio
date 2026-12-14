@@ -35,6 +35,7 @@ export const PdfPageCanvas: React.FC<PdfPageCanvasProps> = ({
   const shellRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [inViewportRange, setInViewportRange] = useState(pageNumber <= 3);
+  const [canvasRenderTick, setCanvasRenderTick] = useState(0);
 
   const activeTool = useDocumentStore((s) => s.activeTool);
   const pendingStampImage = useDocumentStore((s) => s.pendingStampImage);
@@ -92,6 +93,13 @@ export const PdfPageCanvas: React.FC<PdfPageCanvasProps> = ({
           return;
         }
         cancelFn = handle.cancel;
+        handle.promise
+          .then(() => {
+            if (!cancelled) {
+              setCanvasRenderTick((t) => t + 1);
+            }
+          })
+          .catch(() => {});
       })
       .catch(() => {
         // Abaikan pembatalan render
@@ -279,6 +287,8 @@ export const PdfPageCanvas: React.FC<PdfPageCanvasProps> = ({
         effectiveRotation={effectiveRotation}
         inViewportRange={inViewportRange}
         interactive={activeTool === 'select' && !pendingStampImage}
+        canvasRenderTick={canvasRenderTick}
+        getCanvasElement={() => canvasRef.current}
       />
 
       <FormFieldsLayer

@@ -7,8 +7,10 @@ import {
   PDFDocument,
   PDFDropdown,
   PDFFont,
+  PDFHexString,
   PDFImage,
   PDFName,
+  PDFNumber,
   PDFOptionList,
   PDFPage,
   PDFRadioGroup,
@@ -19,6 +21,7 @@ import {
 } from '@cantoo/pdf-lib';
 import { sanitizePdfHyperlinkUrl } from '@/lib/pdfDirectEditAndLinks';
 import type {
+  CustomPdfBookmark,
   DocumentPageNumberConfig,
   DocumentWatermarkConfig,
   FontFamilyOption,
@@ -47,6 +50,7 @@ export interface ExportOptions {
   security?: PdfSecurityConfig;
   watermark?: DocumentWatermarkConfig;
   pageNumbers?: DocumentPageNumberConfig;
+  bookmarks?: CustomPdfBookmark[];
   sanitizeMetadata?: boolean;
   burnRedactions?: boolean;
 }
@@ -845,6 +849,57 @@ function attachLinkAnnotationsToOutputPages(
   }
 }
 
+function attachBookmarksOutlineToPdfDoc(
+  pdfDoc: PDFDocument,
+  outputEntries: Array<{ pdfPage: PDFPage; virtualPage: VirtualPage }>,
+  bookmarks?: CustomPdfBookmark[]
+): void {
+  if (!Array.isArray(bookmarks)) return;
+
+  const valid = bookmarks
+    .map((bm) => ({
+      title: bm.title.trim(),
+      entry: outputEntries.find((e) => e.virtualPage.id === bm.pageId),
+    }))
+    .filter((x): x is { title: string; entry: { pdfPage: PDFPage; virtualPage: VirtualPage } } =>
+      Boolean(x.title.length > 0 && x.entry)
+    );
+
+  if (valid.length === 0) {
+    pdfDoc.catalog.delete(PDFName.of('Outlines'));
+    return;
+  }
+
+  const outlinesRef = pdfDoc.context.nextRef();
+  const itemRefs = valid.map(() => pdfDoc.context.nextRef());
+
+  for (let i = 0; i < valid.length; i++) {
+    const itemDict = pdfDoc.context.obj({
+      Title: PDFHexString.fromText(valid[i].title),
+      Parent: outlinesRef,
+      Dest: [valid[i].entry.pdfPage.ref, PDFName.of('XYZ'), null, null, null],
+    });
+    if (i > 0) {
+      itemDict.set(PDFName.of('Prev'), itemRefs[i - 1]);
+    }
+    if (i < valid.length - 1) {
+      itemDict.set(PDFName.of('Next'), itemRefs[i + 1]);
+    }
+    pdfDoc.context.assign(itemRefs[i], itemDict);
+  }
+
+  pdfDoc.context.assign(
+    outlinesRef,
+    pdfDoc.context.obj({
+      Type: 'Outlines',
+      First: itemRefs[0],
+      Last: itemRefs[itemRefs.length - 1],
+      Count: PDFNumber.of(valid.length),
+    })
+  );
+  pdfDoc.catalog.set(PDFName.of('Outlines'), outlinesRef);
+}
+
 function applyPageCropInsetsToPdfPage(
   pdfPage: PDFPage,
   virtualPage: VirtualPage,
@@ -980,6 +1035,7 @@ export async function exportVirtualDocumentToPdfBytes(
       }
 
       attachLinkAnnotationsToOutputPages(doc, singleSourceOutEntries);
+      attachBookmarksOutlineToPdfDoc(doc, singleSourceOutEntries, options.bookmarks);
 
       if (options.sanitizeMetadata) {
         wipeDocumentMetadata(doc);
@@ -1104,6 +1160,7 @@ export async function exportVirtualDocumentToPdfBytes(
   }
 
   attachLinkAnnotationsToOutputPages(outDoc, multiOutEntries);
+  attachBookmarksOutlineToPdfDoc(outDoc, multiOutEntries, options.bookmarks);
 
   if (options.sanitizeMetadata || anyPageHasRedaction) {
     wipeDocumentMetadata(outDoc);

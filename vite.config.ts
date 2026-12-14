@@ -78,6 +78,13 @@ export default defineConfig({
             return 'tesseract-fallback';
           }
           if (
+            norm.includes('/node_modules/jsqr/') ||
+            norm.includes('/node_modules/qrcode/') ||
+            norm.includes('/node_modules/dijkstrajs/')
+          ) {
+            return 'qr-vendor';
+          }
+          if (
             norm.includes('/node_modules/react/') ||
             norm.includes('/node_modules/react-dom/') ||
             norm.includes('/node_modules/zustand/') ||

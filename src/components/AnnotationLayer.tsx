@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link2, MessageSquare, ShieldAlert, Trash2, X } from 'lucide-react';
 import type { PageAnnotation, VirtualPage } from '@/types/pdf';
+import { consumePendingQuickFillText } from '@/lib/quickFillStamps';
 import { useDocumentStore } from '@/store/useDocumentStore';
 
 interface AnnotationLayerProps {
@@ -89,22 +90,27 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
     if (e.button !== 0) return;
     setActivePage(page.id, 'single');
 
-    // Menempel gambar, tanda tangan, atau stempel bisnis
+    // Menempel gambar, tanda tangan, simbol isi cepat (✓ / ✗ / ●), QR Code, atau stempel bisnis
     if (
       pendingStampImage &&
       (activeTool === 'image' || activeTool === 'signature' || activeTool === 'stamp')
     ) {
       e.stopPropagation();
       const pt = getNormalizedPoint(e.clientX, e.clientY);
-      const defaultW = pendingStampImage.isStamp
-        ? 0.25
-        : pendingStampImage.isSignature
-          ? 0.24
-          : 0.28;
+      const defaultW = pendingStampImage.isQuickMark
+        ? 0.03
+        : pendingStampImage.isQrCode
+          ? 0.145
+          : pendingStampImage.isStamp
+            ? 0.25
+            : pendingStampImage.isSignature
+              ? 0.24
+              : 0.28;
+      const minH = pendingStampImage.isQuickMark ? 0.016 : 0.045;
       const pageAspect = Math.max(0.2, visualWidthPx / Math.max(1, visualHeightPx));
       const defaultH = Math.min(
         0.5,
-        Math.max(0.045, (defaultW * pageAspect) / Math.max(0.2, pendingStampImage.aspectRatio))
+        Math.max(minH, (defaultW * pageAspect) / Math.max(0.2, pendingStampImage.aspectRatio))
       );
       const x = clamp01(Math.min(1 - defaultW, Math.max(0, pt.x - defaultW / 2)));
       const y = clamp01(Math.min(1 - defaultH, Math.max(0, pt.y - defaultH / 2)));
@@ -121,7 +127,12 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
         mimeType: pendingStampImage.mimeType,
         isSignature: pendingStampImage.isSignature,
         isStamp: pendingStampImage.isStamp,
-        opacity: pendingStampImage.isStamp ? 0.92 : 1,
+        opacity:
+          pendingStampImage.isQuickMark || pendingStampImage.isQrCode
+            ? 1
+            : pendingStampImage.isStamp
+              ? 0.92
+              : 1,
       });
       setPendingStampImage(null);
       setActiveTool('select');
@@ -140,8 +151,9 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
     if (activeTool === 'text') {
       e.stopPropagation();
       const pt = getNormalizedPoint(e.clientX, e.clientY);
-      const w = 0.32;
-      const h = 0.065;
+      const quickText = consumePendingQuickFillText();
+      const w = quickText ? 0.23 : 0.32;
+      const h = quickText ? 0.042 : 0.065;
       const x = Math.min(1 - w, pt.x);
       const y = Math.min(1 - h, pt.y);
       const newId = `ann_${crypto.randomUUID()}`;
@@ -153,8 +165,8 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
         width: w,
         height: h,
         orientation: 0,
-        text: 'Ketik teks di sini',
-        fontSizePt: toolStyles.fontSizePt,
+        text: quickText || 'Ketik teks di sini',
+        fontSizePt: quickText ? 11.5 : toolStyles.fontSizePt,
         fontFamily: toolStyles.fontFamily,
         bold: toolStyles.bold,
         italic: toolStyles.italic,

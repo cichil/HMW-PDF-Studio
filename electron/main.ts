@@ -361,6 +361,14 @@ function buildIndonesianMenu(): void {
         },
         { type: 'separator' },
         {
+          label: 'Buat & Tempel QR Code...',
+          click: () => sendMenuAction('qr-generator'),
+        },
+        {
+          label: 'Ekstrak Semua Gambar dari PDF...',
+          click: () => sendMenuAction('extract-images'),
+        },
+        {
           label: 'Bandingkan 2 Dokumen PDF (Split-Screen)...',
           accelerator: 'CmdOrCtrl+Shift+C',
           click: () => sendMenuAction('compare-pdfs'),
@@ -605,6 +613,24 @@ function registerIpcHandlers(): void {
     return readPdfPayload(filePath);
   });
 
+  ipcMain.handle('fs:readSessionPdfs', async (event, filePaths: string[]): Promise<OpenedFilePayload[]> => {
+    assertTrustedIpcSender(event);
+    if (!Array.isArray(filePaths)) return [];
+    const results: OpenedFilePayload[] = [];
+    const seen = new Set<string>();
+    for (const rawPath of filePaths.slice(0, 12)) {
+      if (typeof rawPath !== 'string' || !rawPath.trim()) continue;
+      const key = normalizeWinPath(rawPath);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const item = await readPdfPayload(rawPath);
+      if (item) {
+        results.push(item);
+      }
+    }
+    return results;
+  });
+
   ipcMain.handle('dialog:openImage', async (event): Promise<OpenedImagePayload | null> => {
     assertTrustedIpcSender(event);
     if (!mainWindow) return null;
@@ -771,6 +797,35 @@ function registerIpcHandlers(): void {
         targetPath += '.xlsx';
       }
       await fs.writeFile(targetPath, Buffer.from(payload.bytes));
+      return {
+        saved: true,
+        filePath: targetPath,
+        fileName: path.basename(targetPath),
+      };
+    }
+  );
+
+  ipcMain.handle(
+    'dialog:saveIcs',
+    async (
+      event,
+      payload: { content: string; defaultPath?: string }
+    ): Promise<{ saved: boolean; filePath?: string; fileName?: string }> => {
+      assertTrustedIpcSender(event);
+      if (!mainWindow || typeof payload?.content !== 'string') return { saved: false };
+      const res = await dialog.showSaveDialog(mainWindow, {
+        title: 'Simpan Jadwal Rapat ke Kalender (.ics)',
+        defaultPath: payload.defaultPath || 'Jadwal-Rapat-HMW.ics',
+        filters: [{ name: 'Jadwal Kalender iCalendar (*.ics)', extensions: ['ics'] }],
+      });
+      if (res.canceled || !res.filePath) {
+        return { saved: false };
+      }
+      let targetPath = res.filePath;
+      if (!targetPath.toLowerCase().endsWith('.ics')) {
+        targetPath += '.ics';
+      }
+      await fs.writeFile(targetPath, payload.content, 'utf-8');
       return {
         saved: true,
         filePath: targetPath,

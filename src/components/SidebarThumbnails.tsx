@@ -13,14 +13,26 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { Copy, FilePlus, GripVertical, RotateCw, Trash2 } from 'lucide-react';
+import {
+  BookmarkPlus,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  FilePlus,
+  GripVertical,
+  Pencil,
+  RotateCw,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { useDocumentStore } from '@/store/useDocumentStore';
 import {
   getPageThumbnailDataUrl,
   peekCachedThumbnailDataUrl,
 } from '@/lib/pdfLoader';
 import { getEffectiveRotation } from '@/lib/coordinates';
-import type { MergePosition, PdfOutlineItem, VirtualPage } from '@/types/pdf';
+import type { MergePosition, VirtualPage } from '@/types/pdf';
 
 interface SortableThumbCardProps {
   page: VirtualPage;
@@ -184,15 +196,25 @@ export const SidebarThumbnails: React.FC<SidebarThumbnailsProps> = ({
   onMergePdf,
 }) => {
   const [tab, setTab] = useState<'pages' | 'outline'>('pages');
+  const [newBookmarkTitle, setNewBookmarkTitle] = useState('');
+  const [editingBookmarkId, setEditingBookmarkId] = useState<string | null>(null);
+  const [editingBookmarkTitle, setEditingBookmarkTitle] = useState('');
+
   const pages = useDocumentStore((s) => s.pages);
   const sources = useDocumentStore((s) => s.sources);
   const activePageId = useDocumentStore((s) => s.activePageId);
   const selectedPageIds = useDocumentStore((s) => s.selectedPageIds);
+  const customBookmarks = useDocumentStore((s) => s.customBookmarks);
   const reorderPages = useDocumentStore((s) => s.reorderPages);
   const rotatePages = useDocumentStore((s) => s.rotatePages);
   const deletePages = useDocumentStore((s) => s.deletePages);
   const duplicatePage = useDocumentStore((s) => s.duplicatePage);
   const selectAllPages = useDocumentStore((s) => s.selectAllPages);
+  const addBookmark = useDocumentStore((s) => s.addBookmark);
+  const updateBookmark = useDocumentStore((s) => s.updateBookmark);
+  const deleteBookmark = useDocumentStore((s) => s.deleteBookmark);
+  const moveBookmark = useDocumentStore((s) => s.moveBookmark);
+  const showToast = useDocumentStore((s) => s.showToast);
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -207,44 +229,28 @@ export const SidebarThumbnails: React.FC<SidebarThumbnailsProps> = ({
     }
   };
 
-  const allOutlines: PdfOutlineItem[] = [];
-  for (const src of sources.values()) {
-    if (src.outline.length > 0) {
-      allOutlines.push(...src.outline);
-    }
-  }
+  const activePageNumber = Math.max(
+    1,
+    pages.findIndex((p) => p.id === activePageId) + 1
+  );
 
-  const handleOutlineClick = (item: PdfOutlineItem) => {
-    const matching = pages.find(
-      (p) => p.sourceDocId === item.sourceDocId && p.sourcePageIndex === item.sourcePageIndex
-    );
-    if (matching) {
-      onJumpToPageId(matching.id, 'single');
-    }
+  const handleAddBookmarkSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const targetPageId = activePageId || pages[0]?.id;
+    if (!targetPageId) return;
+    const title = newBookmarkTitle.trim() || `Halaman ${activePageNumber}`;
+    addBookmark(title, targetPageId);
+    setNewBookmarkTitle('');
+    showToast(`Bookmark "${title}" ditambahkan ke Hal. ${activePageNumber}`, 'success');
   };
 
-  const renderOutlineTree = (items: PdfOutlineItem[], depth = 0): React.ReactNode => {
-    return items.map((item, idx) => (
-      <div key={`${item.sourceDocId}_${item.sourcePageIndex}_${idx}`}>
-        <button
-          type="button"
-          className="tb-btn"
-          style={{
-            width: '100%',
-            justifyContent: 'flex-start',
-            paddingLeft: 8 + depth * 12,
-            height: 28,
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-          }}
-          onClick={() => handleOutlineClick(item)}
-          title={item.title}
-        >
-          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{item.title}</span>
-        </button>
-        {item.items.length > 0 && renderOutlineTree(item.items, depth + 1)}
-      </div>
-    ));
+  const commitBookmarkRename = (id: string) => {
+    const clean = editingBookmarkTitle.trim();
+    if (clean) {
+      updateBookmark(id, { title: clean });
+    }
+    setEditingBookmarkId(null);
+    setEditingBookmarkTitle('');
   };
 
   return (
@@ -262,7 +268,7 @@ export const SidebarThumbnails: React.FC<SidebarThumbnailsProps> = ({
           className={`sidebar-tab ${tab === 'outline' ? 'active' : ''}`}
           onClick={() => setTab('outline')}
         >
-          Daftar Isi
+          Daftar Isi{customBookmarks.length > 0 ? ` (${customBookmarks.length})` : ''}
         </button>
       </div>
 
@@ -335,22 +341,145 @@ export const SidebarThumbnails: React.FC<SidebarThumbnailsProps> = ({
           </div>
         </>
       ) : (
-        <div className="sidebar-scroll">
-          {allOutlines.length === 0 ? (
-            <div
-              style={{
-                padding: 16,
-                textAlign: 'center',
-                color: 'var(--text-muted)',
-                fontSize: 12,
-              }}
+        <>
+          <form className="bookmark-creator-bar" onSubmit={handleAddBookmarkSubmit}>
+            <input
+              type="text"
+              className="prop-input bookmark-title-input"
+              placeholder={`Judul bab (Hal. ${activePageNumber})...`}
+              value={newBookmarkTitle}
+              onChange={(e) => setNewBookmarkTitle(e.target.value)}
+            />
+            <button
+              type="submit"
+              className="tb-btn primary"
+              style={{ height: 28, padding: '0 9px', fontSize: 11, flexShrink: 0 }}
+              title={`Tambahkan halaman aktif (Hal. ${activePageNumber}) ke Daftar Isi PDF`}
             >
-              Dokumen ini tidak memiliki Daftar Isi (Bookmark).
-            </div>
-          ) : (
-            renderOutlineTree(allOutlines)
-          )}
-        </div>
+              <BookmarkPlus size={12} />
+              <span>+Hal.{activePageNumber}</span>
+            </button>
+          </form>
+
+          <div className="sidebar-scroll">
+            {customBookmarks.length === 0 ? (
+              <div className="bookmark-empty-box">
+                <div style={{ fontWeight: 700, color: 'var(--text-primary)', marginBottom: 4 }}>
+                  Belum ada Daftar Isi (Bookmark)
+                </div>
+                <div>
+                  Ketik nama bab di atas lalu klik <strong>+Hal.{activePageNumber}</strong>. Daftar
+                  Isi akan tersimpan permanen di PDF (terbaca di Adobe Acrobat, Edge, &amp; Chrome).
+                </div>
+              </div>
+            ) : (
+              <div className="bookmark-list">
+                {customBookmarks.map((bm, idx) => {
+                  const pageIdx = pages.findIndex((p) => p.id === bm.pageId);
+                  const pageNum = pageIdx >= 0 ? pageIdx + 1 : 1;
+                  const isCurrent = bm.pageId === activePageId;
+                  const isEditing = editingBookmarkId === bm.id;
+
+                  return (
+                    <div
+                      key={bm.id}
+                      className={`bookmark-item-row ${isCurrent ? 'is-current' : ''}`}
+                    >
+                      {isEditing ? (
+                        <div className="bookmark-edit-inline">
+                          <input
+                            type="text"
+                            className="prop-input"
+                            style={{ height: 24, fontSize: 11.5, flex: 1, minWidth: 0 }}
+                            value={editingBookmarkTitle}
+                            autoFocus
+                            onChange={(e) => setEditingBookmarkTitle(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') commitBookmarkRename(bm.id);
+                              if (e.key === 'Escape') setEditingBookmarkId(null);
+                            }}
+                          />
+                          <button
+                            type="button"
+                            className="mini-icon-btn"
+                            title="Simpan judul"
+                            onClick={() => commitBookmarkRename(bm.id)}
+                          >
+                            <Check size={11} />
+                          </button>
+                          <button
+                            type="button"
+                            className="mini-icon-btn"
+                            title="Batal"
+                            onClick={() => setEditingBookmarkId(null)}
+                          >
+                            <X size={11} />
+                          </button>
+                        </div>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            className="bookmark-jump-btn"
+                            onClick={() => {
+                              if (pageIdx >= 0) {
+                                onJumpToPageId(bm.pageId, 'single');
+                              }
+                            }}
+                            title={`${bm.title} (Lompat ke Halaman ${pageNum})`}
+                          >
+                            <span className="bookmark-item-title">{bm.title}</span>
+                            <span className="bookmark-page-pill">Hal. {pageNum}</span>
+                          </button>
+
+                          <div className="bookmark-row-actions">
+                            <button
+                              type="button"
+                              className="mini-icon-btn"
+                              title="Ubah judul bookmark"
+                              onClick={() => {
+                                setEditingBookmarkId(bm.id);
+                                setEditingBookmarkTitle(bm.title);
+                              }}
+                            >
+                              <Pencil size={10} />
+                            </button>
+                            <button
+                              type="button"
+                              className="mini-icon-btn"
+                              title="Naikkan urutan"
+                              disabled={idx === 0}
+                              onClick={() => moveBookmark(bm.id, -1)}
+                            >
+                              <ChevronUp size={11} />
+                            </button>
+                            <button
+                              type="button"
+                              className="mini-icon-btn"
+                              title="Turunkan urutan"
+                              disabled={idx === customBookmarks.length - 1}
+                              onClick={() => moveBookmark(bm.id, 1)}
+                            >
+                              <ChevronDown size={11} />
+                            </button>
+                            <button
+                              type="button"
+                              className="mini-icon-btn danger"
+                              title="Hapus bookmark"
+                              onClick={() => deleteBookmark(bm.id)}
+                            >
+                              <Trash2 size={10} />
+                            </button>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </>
       )}
     </aside>
   );

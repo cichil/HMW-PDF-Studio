@@ -189,6 +189,13 @@ export interface PdfOutlineItem {
   items: PdfOutlineItem[];
 }
 
+export interface CustomPdfBookmark {
+  id: string;
+  title: string;
+  /** Merujuk langsung ke VirtualPage.id sehingga tetap akurat walau urutan halaman digeser atau digabung */
+  pageId: string;
+}
+
 export interface PdfSecurityConfig {
   enabled: boolean;
   userPassword: string;

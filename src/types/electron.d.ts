@@ -40,6 +40,8 @@ export type MenuActionType =
   | 'watermark-pagenum'
   | 'crop-pages'
   | 'stamp-library'
+  | 'qr-generator'
+  | 'extract-images'
   | 'compare-pdfs'
   | 'split'
   | 'undo'
@@ -134,6 +136,11 @@ export interface ElectronAPI {
     bytes: Uint8Array;
     defaultPath?: string;
   }) => Promise<{ saved: boolean; filePath?: string; fileName?: string }>;
+  saveIcsFile: (payload: {
+    content: string;
+    defaultPath?: string;
+  }) => Promise<{ saved: boolean; filePath?: string; fileName?: string }>;
+  readSessionPdfs: (filePaths: string[]) => Promise<OpenedFilePayload[]>;
   printPdfBytes: (payload: {
     bytes: Uint8Array;
     documentName?: string;

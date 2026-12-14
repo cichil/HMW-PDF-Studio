@@ -1,6 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpCircle,
+  BookmarkPlus,
+  CalendarDays,
+  CheckSquare,
   Columns2,
   Command,
   Crop,
@@ -14,6 +17,7 @@ import {
   Highlighter,
   History,
   Image,
+  ImageDown,
   ImagePlus,
   LayoutGrid,
   Link2,
@@ -25,6 +29,7 @@ import {
   PenLine,
   PencilLine,
   Printer,
+  QrCode,
   RotateCcw,
   RotateCw,
   Save,
@@ -36,6 +41,11 @@ import {
   Type,
   X,
 } from 'lucide-react';
+import {
+  buildQuickFillSymbolDataUrl,
+  formatIndonesianTodayDate,
+  setPendingQuickFillText,
+} from '@/lib/quickFillStamps';
 import { useDocumentStore } from '@/store/useDocumentStore';
 import type { MergePosition } from '@/types/pdf';
 
@@ -237,6 +247,47 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         icon: <Columns2 size={15} />,
         run: () => s.setCompareModalOpen(true),
       },
+      {
+        id: 'qr-generator',
+        title: 'Buat & Tempel QR Code (100% Offline)',
+        description: 'Buat stempel QR Code 600 DPI untuk link Drive, WhatsApp, atau validasi TTE',
+        category: 'Konversi & Pro',
+        keywords: 'qr code barcode generator buat tempel tte drive whatsapp',
+        requiresDoc: true,
+        icon: <QrCode size={15} />,
+        run: () => s.setQrModalOpen(true),
+      },
+      {
+        id: 'extract-images',
+        title: 'Ekstrak Semua Gambar Asli dari PDF',
+        description: 'Unduh foto, logo, atau bagan tertanam resolusi asli dari dokumen PDF',
+        category: 'Konversi & Pro',
+        keywords: 'extract images ekstrak gambar foto logo asli unduh png',
+        requiresDoc: true,
+        icon: <ImageDown size={15} />,
+        run: () => s.setExtractImagesModalOpen(true),
+      },
+      {
+        id: 'add-bookmark',
+        title: 'Tambah Halaman Aktif ke Daftar Isi (Bookmark PDF)',
+        description: 'Simpan penanda bab / bagian ke struktur /Outlines PDF standar',
+        category: 'Halaman',
+        keywords: 'bookmark daftar isi outline bab halaman penanda',
+        requiresDoc: true,
+        icon: <BookmarkPlus size={15} />,
+        run: () => {
+          const st = useDocumentStore.getState();
+          const pageNum = Math.max(
+            1,
+            st.pages.findIndex((p) => p.id === st.activePageId) + 1
+          );
+          st.addBookmark(`Halaman ${pageNum}`, st.activePageId ?? undefined);
+          st.showToast(
+            `Bookmark "Halaman ${pageNum}" ditambahkan ke tab Daftar Isi (panel kiri).`,
+            'success'
+          );
+        },
+      },
 
       // Halaman
       {
@@ -411,6 +462,68 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         requiresDoc: true,
         icon: <ImagePlus size={15} />,
         run: onInsertImage,
+      },
+      {
+        id: 'quickfill-check',
+        title: 'Isi Cepat: Tanda Centang (✓)',
+        description: 'Tempel tanda centang tajam untuk mengisi kotak checkbox formulir PDF',
+        category: 'Edit & Anotasi',
+        keywords: 'centang check checkbox isi cepat formulir v',
+        requiresDoc: true,
+        icon: <CheckSquare size={15} />,
+        run: () => {
+          const built = buildQuickFillSymbolDataUrl('check', '#15161b');
+          if (!built.dataUrl) return;
+          s.setEditModeOpen(true);
+          s.setPendingStampImage({
+            dataUrl: built.dataUrl,
+            mimeType: 'image/png',
+            aspectRatio: 1,
+            isStamp: true,
+            isQuickMark: true,
+          });
+          s.setActiveTool('stamp');
+          s.showToast('Klik pada kotak formulir di PDF untuk menempel Tanda Centang (✓).', 'info');
+        },
+      },
+      {
+        id: 'quickfill-cross',
+        title: 'Isi Cepat: Tanda Silang (✗)',
+        description: 'Tempel tanda silang merah pada pilihan formulir PDF',
+        category: 'Edit & Anotasi',
+        keywords: 'silang cross x isi cepat formulir',
+        requiresDoc: true,
+        icon: <X size={15} />,
+        run: () => {
+          const built = buildQuickFillSymbolDataUrl('cross', '#dc2626');
+          if (!built.dataUrl) return;
+          s.setEditModeOpen(true);
+          s.setPendingStampImage({
+            dataUrl: built.dataUrl,
+            mimeType: 'image/png',
+            aspectRatio: 1,
+            isStamp: true,
+            isQuickMark: true,
+          });
+          s.setActiveTool('stamp');
+          s.showToast('Klik pada kotak formulir di PDF untuk menempel Tanda Silang (✗).', 'info');
+        },
+      },
+      {
+        id: 'quickfill-today',
+        title: `Isi Cepat: Tanggal Hari Ini (${formatIndonesianTodayDate('long')})`,
+        description: 'Tempel tanggal hari ini dalam Bahasa Indonesia secara otomatis',
+        category: 'Edit & Anotasi',
+        keywords: 'tanggal hari ini date today isi cepat surat',
+        requiresDoc: true,
+        icon: <CalendarDays size={15} />,
+        run: () => {
+          const todayStr = formatIndonesianTodayDate('long');
+          setPendingQuickFillText(todayStr);
+          s.setEditModeOpen(true);
+          s.setActiveTool('text');
+          s.showToast(`Klik pada halaman PDF untuk menempel tanggal "${todayStr}".`, 'info');
+        },
       },
 
       // Tampilan

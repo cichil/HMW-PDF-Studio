@@ -2,6 +2,27 @@
 
 Seluruh perubahan penting pada proyek **HMW PDF Studio** (*by **HMW Studios***) didokumentasikan di file ini.
 
+## [2.6.0] - 2026-12-14
+
+### Ditambahkan (7 Fitur Office Intelligence & Produktivitas Dokumen 100% Offline)
+1. **Deteksi Rapat Daring Lengkap (Zoom, Google Meet, Microsoft Teams) + Ekspor Kalender `.ics` & Google Calendar (`src/lib/smartOfficeIntelligence.ts` & `src/components/PdfLinksLayer.tsx`)**:
+   - Selain Zoom, kini otomatis mengenali undangan **Google Meet** (`meet.google.com/xxx-yyyy-zzz`, termasuk tanpa `https://`) dan **Microsoft Teams** (`teams.microsoft.com/l/meetup-join/...` & `teams.live.com/meet/...`).
+   - Mengekstrak otomatis **Perihal/Agenda**, **Tanggal Indonesia** (*mis. `14 Desember 2026`*), serta **Jam `WIB / WITA / WIT`** dari *Nota Dinas* untuk menyediakan tombol 1-klik **`Simpan .ics`** (Outlook / Windows Calendar) dan **`+ Google Cal`**.
+2. **Pemindai QR Code Otomatis di Dalam Halaman PDF (`src/lib/pdfQrTools.ts` & `src/components/PdfLinksLayer.tsx`)**:
+   - Memindai QR Code pada halaman PDF secara otomatis di latar belakang (termasuk QR TTE / *e-meterai* / BSrE berukuran kecil di sudut surat melalui pemindaian multi-kuadran HiDPI `jsqr`) tanpa perlu mengangkat kamera HP — langsung klik **`Buka QR`** atau **`Salin Isi QR`**.
+3. **Aksi Pintar Nomor Telepon/WhatsApp, Nominal Rupiah Bersih & Nomor Rekening/VA (`src/lib/smartOfficeIntelligence.ts`)**:
+   - Nomor HP Indonesia (`08xx` / `+62 8xx`) otomatis dilengkapi tombol **`Chat WA`** (`https://wa.me/628...`) & **`Salin Nomor`**.
+   - Nominal uang (`Rp 2.950.000,-`) dan nomor rekening bank / *Virtual Account* (*BCA, Mandiri, BNI, BRI, BSI, No. Rek, VA*) dapat langsung disalin sebagai **angka murni bersih** (`2950000` / `1234567890`) siap tempel ke Excel atau *m-Banking*.
+4. **Pembuat & Stempel QR Code 600 DPI Offline (`src/components/QrGeneratorModal.tsx`)**:
+   - Buat QR Code resolusi cetak 600 DPI 100% offline (pilihan warna tinta, bingkai putih rapi, dan label keterangan bawah) untuk link Google Drive lampiran, WhatsApp, atau validasi surat, lalu tempelkan langsung ke halaman PDF.
+5. **Alat Isi Cepat Formulir (`Isi Cepat ▾` — `src/lib/quickFillStamps.ts` & `src/components/FloatingEditDock.tsx`)**:
+   - Tempel 1-klik **Tanda Centang (`✓`)**, **Tanda Silang (`✗`)**, **Titik Pilihan (`●`)**, serta **Tanggal Hari Ini** dalam format resmi Bahasa Indonesia.
+6. **Editor Daftar Isi / Bookmark PDF Interaktif (`/Outlines`) & Ekstraktor Gambar Asli PDF (`src/components/SidebarThumbnails.tsx`, `src/lib/pdfExporter.ts`, & `src/components/ExtractImagesModal.tsx`)**:
+   - Tambah, ubah nama, urutkan, dan hapus penanda bab pada tab **Daftar Isi** di panel kiri yang otomatis disimpan ke struktur `/Outlines` standar ISO PDF (terbaca di Adobe Acrobat, Edge, & Chrome).
+   - Dialog baru **Ekstrak Gambar Asli PDF** untuk memindai dan menyimpan seluruh foto, logo, atau bagan tertanam pada resolusi piksel aslinya ke folder komputer.
+7. **Pemulihan Sesi Tab Otomatis (*Auto-Restore Session* — `src/store/useDocumentStore.ts` & `src/App.tsx`)**:
+   - Membuka kembali seluruh tab dokumen terakhir beserta posisi halaman aktif dan level *zoom* secara otomatis saat aplikasi dinyalakan kembali (dapat diaktifkan/dimatikan lewat menu **`Simpan ▾ → Pulihkan Sesi Tab Otomatis`**).
+
 ## [2.5.0] - 2026-12-14
 
 ### Ditambahkan (Deteksi Pintar Undangan Rapat Zoom: Link + Meeting ID + Passcode 1-Klik)

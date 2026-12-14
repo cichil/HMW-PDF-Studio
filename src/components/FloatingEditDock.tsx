@@ -1,9 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowUpRight,
+  CalendarDays,
   Check,
+  CheckSquare,
   ChevronDown,
   Circle,
+  CircleDot,
   Eraser,
   FilePenLine,
   Hand,
@@ -14,13 +17,21 @@ import {
   MousePointer,
   PenLine,
   PenTool,
+  QrCode,
   Redo2,
   ShieldAlert,
   Square,
   Stamp,
   Type,
   Undo2,
+  X as XIcon,
 } from 'lucide-react';
+import {
+  buildQuickFillSymbolDataUrl,
+  formatIndonesianTodayDate,
+  setPendingQuickFillText,
+  type QuickFillSymbolKind,
+} from '@/lib/quickFillStamps';
 import { useDocumentStore } from '@/store/useDocumentStore';
 import type { ToolMode } from '@/types/pdf';
 
@@ -28,7 +39,7 @@ interface FloatingEditDockProps {
   onInsertImage: () => void;
 }
 
-type DockMenuId = 'shapes' | 'mask' | 'insert' | null;
+type DockMenuId = 'shapes' | 'mask' | 'insert' | 'quickfill' | null;
 
 export const FloatingEditDock: React.FC<FloatingEditDockProps> = ({ onInsertImage }) => {
   const activeTool = useDocumentStore((s) => s.activeTool);
@@ -36,6 +47,9 @@ export const FloatingEditDock: React.FC<FloatingEditDockProps> = ({ onInsertImag
   const setEditModeOpen = useDocumentStore((s) => s.setEditModeOpen);
   const setSignatureModalOpen = useDocumentStore((s) => s.setSignatureModalOpen);
   const setStampModalOpen = useDocumentStore((s) => s.setStampModalOpen);
+  const setQrModalOpen = useDocumentStore((s) => s.setQrModalOpen);
+  const setPendingStampImage = useDocumentStore((s) => s.setPendingStampImage);
+  const showToast = useDocumentStore((s) => s.showToast);
   const undo = useDocumentStore((s) => s.undo);
   const redo = useDocumentStore((s) => s.redo);
   const past = useDocumentStore((s) => s.past);
@@ -76,6 +90,29 @@ export const FloatingEditDock: React.FC<FloatingEditDockProps> = ({ onInsertImag
       return;
     }
     setActiveTool(tool);
+  };
+
+  const pickQuickFillSymbol = (kind: QuickFillSymbolKind, color: string, label: string) => {
+    setOpenMenu(null);
+    const built = buildQuickFillSymbolDataUrl(kind, color);
+    if (!built.dataUrl) return;
+    setPendingStampImage({
+      dataUrl: built.dataUrl,
+      mimeType: 'image/png',
+      aspectRatio: 1,
+      isStamp: true,
+      isQuickMark: true,
+    });
+    setActiveTool('stamp');
+    showToast(`Klik pada kotak formulir di PDF untuk menempel ${label}.`, 'info');
+  };
+
+  const pickQuickFillTodayDate = () => {
+    setOpenMenu(null);
+    const todayStr = formatIndonesianTodayDate('long');
+    setPendingQuickFillText(todayStr);
+    setActiveTool('text');
+    showToast(`Klik pada halaman PDF untuk menempel tanggal "${todayStr}".`, 'info');
   };
 
   const isShapeActive =
@@ -379,6 +416,22 @@ export const FloatingEditDock: React.FC<FloatingEditDockProps> = ({ onInsertImag
               </button>
               <button
                 type="button"
+                className="popover-item"
+                onClick={() => {
+                  setOpenMenu(null);
+                  setQrModalOpen(true);
+                }}
+              >
+                <span className="popover-icon-chip mint">
+                  <QrCode size={14} />
+                </span>
+                <div>
+                  <div className="popover-item-title">Buat &amp; Tempel QR Code</div>
+                  <div className="popover-item-desc">QR 600 DPI offline untuk link Drive, WA, atau TTE</div>
+                </div>
+              </button>
+              <button
+                type="button"
                 className={`popover-item ${activeTool === 'link' ? 'is-selected' : ''}`}
                 onClick={() => pickTool('link')}
               >
@@ -388,6 +441,80 @@ export const FloatingEditDock: React.FC<FloatingEditDockProps> = ({ onInsertImag
                 <div>
                   <div className="popover-item-title">Tambah Link Klik (URL / Halaman)</div>
                   <div className="popover-item-desc">Buat area hyperlink web, email, atau lompat halaman</div>
+                </div>
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Dropdown Kelompok 4: Isi Cepat Formulir (Centang, Silang, Titik, Tanggal Hari Ini) */}
+        <div className="popover-anchor">
+          <button
+            type="button"
+            className={`tb-btn ${openMenu === 'quickfill' ? 'active' : ''}`}
+            onClick={() => setOpenMenu((m) => (m === 'quickfill' ? null : 'quickfill'))}
+            title="Isi Cepat Formulir: Tanda Centang (✓), Silang (✗), Titik (●), dan Tanggal Hari Ini"
+          >
+            <CheckSquare size={14} />
+            <span className="tb-label">Isi Cepat</span>
+            <ChevronDown size={12} />
+          </button>
+
+          {openMenu === 'quickfill' && (
+            <div className="glass-popover compact-menu">
+              <button
+                type="button"
+                className="popover-item"
+                onClick={() => pickQuickFillSymbol('check', '#15161b', 'Tanda Centang (✓)')}
+              >
+                <span className="popover-icon-chip mint">
+                  <Check size={14} />
+                </span>
+                <div>
+                  <div className="popover-item-title">Tanda Centang (✓)</div>
+                  <div className="popover-item-desc">Isi kotak checkbox formulir PDF dengan rapi</div>
+                </div>
+              </button>
+              <button
+                type="button"
+                className="popover-item"
+                onClick={() => pickQuickFillSymbol('cross', '#dc2626', 'Tanda Silang (✗)')}
+              >
+                <span className="popover-icon-chip peach">
+                  <XIcon size={14} />
+                </span>
+                <div>
+                  <div className="popover-item-title">Tanda Silang (✗)</div>
+                  <div className="popover-item-desc">Tandai pilihan silang merah tajam</div>
+                </div>
+              </button>
+              <button
+                type="button"
+                className="popover-item"
+                onClick={() => pickQuickFillSymbol('dot', '#15161b', 'Titik Pilihan (●)')}
+              >
+                <span className="popover-icon-chip sky">
+                  <CircleDot size={14} />
+                </span>
+                <div>
+                  <div className="popover-item-title">Titik Bulat Pilihan (●)</div>
+                  <div className="popover-item-desc">Isi lingkaran radio button formulir</div>
+                </div>
+              </button>
+              <div className="popover-sep" />
+              <button
+                type="button"
+                className="popover-item"
+                onClick={pickQuickFillTodayDate}
+              >
+                <span className="popover-icon-chip sky">
+                  <CalendarDays size={14} />
+                </span>
+                <div>
+                  <div className="popover-item-title">
+                    Tanggal Hari Ini ({formatIndonesianTodayDate('short')})
+                  </div>
+                  <div className="popover-item-desc">Tempel tanggal resmi Bahasa Indonesia otomatis</div>
                 </div>
               </button>
             </div>

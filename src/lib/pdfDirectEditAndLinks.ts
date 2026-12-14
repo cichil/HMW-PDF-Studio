@@ -12,6 +12,15 @@ import {
 } from '@/lib/coordinates';
 import { getCachedPdfProxy } from '@/lib/pdfLoader';
 import { peekCachedPageOcrTokens } from '@/lib/smartSearch';
+import {
+  extractGoogleMeetAndTeamsMeetings,
+  extractIndonesianMeetingSchedule,
+  extractSmartActionEntities,
+  isGoogleMeetUrl,
+  isMicrosoftTeamsUrl,
+  type DetectedOnlineMeeting,
+  type SmartActionEntity,
+} from '@/lib/smartOfficeIntelligence';
 
 export interface RawPdfTextRun {
   text: string;
@@ -514,7 +523,11 @@ export function sanitizePdfHyperlinkUrl(rawInput: string | null | undefined): {
 
   if (/^www\.[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/i.test(cleaned)) {
     cleaned = `https://${cleaned}`;
-  } else if (/^(?:[a-z0-9-]+\.)?zoom\.(?:us|gov|com\.cn)\//i.test(cleaned)) {
+  } else if (
+    /^(?:(?:[a-z0-9-]+\.)?zoom\.(?:us|gov|com\.cn)|meet\.google\.com|(?:[a-z0-9-]+\.)?teams\.(?:microsoft|live)\.com)\//i.test(
+      cleaned
+    )
+  ) {
     cleaned = `https://${cleaned}`;
   }
 
@@ -537,7 +550,7 @@ export function sanitizePdfHyperlinkUrl(rawInput: string | null | undefined): {
 }
 
 const AUTO_LINK_REGEX =
-  /\b(?:https?:\/\/[^\s<>()"'[\]]+|www\.[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}(?:\/[^\s<>()"'[\]]*)?|(?:[a-z0-9-]+\.)?zoom\.(?:us|gov|com\.cn)\/[^\s<>()"'[\]]+|[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/gi;
+  /\b(?:https?:\/\/[^\s<>()"'[\]]+|www\.[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}(?:\/[^\s<>()"'[\]]*)?|(?:(?:[a-z0-9-]+\.)?zoom\.(?:us|gov|com\.cn)|meet\.google\.com|(?:[a-z0-9-]+\.)?teams\.(?:microsoft|live)\.com)\/[^\s<>()"'[\]]+|[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/gi;
 
 /**
  * Mendeteksi URL (https://..., http://..., www....) dan alamat email secara otomatis
@@ -1198,10 +1211,12 @@ export async function getDetectedLinksForPage(
  */
 export async function getDetectedLinksAndZoomForPage(
   page: VirtualPage,
-  effectiveRotation?: RotationAngle
+  effectiveRotation?: RotationAngle,
+  documentTitle?: string
 ): Promise<{
   links: DetectedPdfLink[];
-  zoomMeetings: DetectedZoomMeeting[];
+  zoomMeetings: DetectedOnlineMeeting[];
+  smartEntities: SmartActionEntity[];
 }> {
   const effRot =
     effectiveRotation ?? getEffectiveRotation(page.baseRotation, page.addedRotation);
@@ -1219,23 +1234,42 @@ export async function getDetectedLinksAndZoomForPage(
     ...unmaskedLines.map((l) => ({ text: l.text, box: l.box })),
     ...userTextLines,
   ];
-  const zoomMeetings = extractZoomMeetingsFromTextLines(combinedLines, allLinks);
 
-  if (zoomMeetings.length === 0) {
-    return { links: allLinks, zoomMeetings: [] };
+  const schedule = extractIndonesianMeetingSchedule(combinedLines, documentTitle);
+  const rawZoom = extractZoomMeetingsFromTextLines(combinedLines, allLinks).map(
+    (zm): DetectedOnlineMeeting => ({
+      ...zm,
+      platform: 'zoom',
+      platformLabel: 'Zoom Meeting',
+      schedule,
+    })
+  );
+  const otherMeetings = extractGoogleMeetAndTeamsMeetings(combinedLines, allLinks, schedule);
+  const allMeetings: DetectedOnlineMeeting[] = [...rawZoom, ...otherMeetings];
+
+  const excludedMeetingDigits = new Set<string>(
+    allMeetings.map((m) => m.meetingIdDigits).filter((d): d is string => Boolean(d))
+  );
+  const smartEntities = extractSmartActionEntities(combinedLines, excludedMeetingDigits);
+
+  if (allMeetings.length === 0) {
+    return { links: allLinks, zoomMeetings: [], smartEntities };
   }
 
-  const zoomUrlBoxes = zoomMeetings.flatMap((zm) =>
+  const meetingUrlBoxes = allMeetings.flatMap((zm) =>
     zm.hotspots.filter((h) => h.role === 'zoom-url').map((h) => h.box)
   );
   const filteredLinks = allLinks.filter(
     (link) =>
       !isZoomUrl(link.url) &&
-      !zoomUrlBoxes.some((zb) => boxesOverlapSignificantly(zb, link.box))
+      !isGoogleMeetUrl(link.url) &&
+      !isMicrosoftTeamsUrl(link.url) &&
+      !meetingUrlBoxes.some((zb) => boxesOverlapSignificantly(zb, link.box))
   );
 
   return {
     links: filteredLinks,
-    zoomMeetings,
+    zoomMeetings: allMeetings,
+    smartEntities,
   };
 }

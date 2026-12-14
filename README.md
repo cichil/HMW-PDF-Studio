@@ -1,25 +1,26 @@
-# HMW PDF Studio v2.5.0 — oleh HMW Studios
+# HMW PDF Studio v2.6.0 — oleh HMW Studios
 
 Aplikasi desktop Windows (**HMW PDF Studio**, bagian dari **HMW Studios**) berbasis **Electron + React 19 + TypeScript** dengan antarmuka **Soft Pastel & Ink `#15161b` Glassmorphism** yang ringkas dan modern (Header 1 Baris, *Floating Edit Dock*, Kapsul Navigasi Bawah, *Command Palette* `Ctrl+K`, dan Mode Baca Fokus) untuk membaca, mengedit, mengompresi, melindungi, membandingkan, dan mengonversi dokumen PDF secara **100% lokal (offline)**.
 
 ## Fitur Lengkap (Full Pro PDF Suite)
 
 - **Antarmuka Soft Pastel Glassmorphism (Mode Terang & Mode Gelap)**: Kanvas `#fbfcff` *pastel radial mesh* (*peach, sky, mint*), permukaan kaca buram `.glass` & `.glass-deep` dengan tekstur `.grain`, serta kontrol kapsul `rounded-full` beraksen tinta `#15161b`.
-- **Multi-Tab Dokumen & Riwayat (`Ctrl+H`)**: Buka banyak PDF sekaligus dalam tab terpisah (`Ctrl+O`), sematkan file favorit (Pin ⭐), serta akses **Timeline Riwayat Edit** interaktif per dokumen.
+- **Multi-Tab Dokumen, Auto-Restore Sesi & Riwayat (`Ctrl+H`)**: Buka banyak PDF sekaligus dalam tab terpisah (`Ctrl+O`), pulihkan tab & halaman terakhir otomatis saat aplikasi dibuka kembali (*Auto-Restore Session*), sematkan file favorit (Pin ⭐), serta akses **Timeline Riwayat Edit** interaktif.
 - **Pembaca PDF HiDPI, Blok & Salin Teks (`Ctrl+C` / Klik Kanan), Cetak (`Ctrl+P`) & Pencarian Visual + OCR (`Ctrl+F`)**:
-  - Blok & salin teks langsung di atas halaman PDF digital maupun halaman hasil *scan*/gambar (1-klik **Aktifkan Blok Teks OCR**), lengkap dengan *floating quick-action bar* (**Salin**, **Stabilo**, **Sensor**).
+  - Blok & salin teks langsung di atas halaman PDF digital maupun halaman hasil *scan*/gambar (1-klik **Aktifkan Blok Teks OCR**), lengkap dengan *floating quick-action bar* (**Salin**, **Stabilo**, **Sensor**, **Ubah Teks**).
   - Menemukan & menyorot posisi kata baik pada **PDF digital** maupun **PDF hasil scan/gambar** (240 DPI Auto-Deskew OCR + *Fuzzy Match*).
-- **Manajemen Halaman, Merge, Split & Visual Crop**:
+- **Manajemen Halaman, Merge, Split, Visual Crop & Editor Daftar Isi (`/Outlines`)**:
   - Putar (`±90°`), hapus, duplikat, *drag-and-drop* urutan halaman & tampilan penuh **Kelola Grid Halaman (`Ctrl+G`)**.
-  - **Gabung PDF (`Ctrl+M`)**, **Split & Ekstrak Halaman (`Ctrl+Shift+E`)**, serta **Potong Margin Halaman (*Visual Crop*)** interaktif.
+  - **Gabung PDF (`Ctrl+M`)**, **Split & Ekstrak Halaman (`Ctrl+Shift+E`)**, **Potong Margin Halaman (*Visual Crop*)**, serta **Editor Daftar Isi (Bookmark PDF)** interaktif yang tersimpan ke struktur `/Outlines` standar ISO PDF.
 - **Kompres & Optimasi Ukuran PDF**: 4 preset kompresi lokal (*Seimbang Upload Portal/Email*, *Kualitas Tinggi*, *Ekstra Kecil*, dan *Lossless Object Streams*).
 - **Watermark & Nomor Halaman Otomatis**: Watermark teks maupun logo transparan (tengah atau pola ubin) serta penomoran halaman otomatis (`Halaman 1 dari N`), header/footer, tanggal otomatis, dan *skip cover*.
-- **Ubah Teks PDF Langsung (*In-Place Edit*) & Pengenalan Link Otomatis**:
-  - Klik langsung kalimat/sel tabel PDF lewat alat **`Ubah Teks`** (atau blok teks → **`Ubah Teks`**) untuk mengganti tulisan asli PDF di tempat dengan pencocokan font, ukuran `pt`, dan warna kertas otomatis.
-  - Seluruh hyperlink PDF, lompatan daftar isi halaman internal, teks URL (`https://...`, `www....`) dan email, hingga **Undangan Rapat Zoom (`Zoom Link` + `Meeting ID` + `Passcode` 1-Klik Gabung & Auto-Salin Sandi)** dikenali otomatis & langsung bisa diklik, ditambah fitur **Tambah Link Klik** (`/Subtype /Link`).
-- **Alat Edit, Bentuk Vektor, Stempel Bisnis, *Sticky Notes* & Formulir AcroForm**:
-  - Tambah Teks, Whiteout, Highlight, Coretan Bebas, **Kotak**, **Lingkaran**, **Panah Penunjuk**, **Catatan Komentar (*Sticky Note*)**, Gambar, **Pad Tanda Tangan**, serta **8 Stempel Bisnis Instan** (**LUNAS**, **DISETUJUI**, **DITERIMA**, **RAHASIA**, **DRAFT**, **REVISI**, **URGENT**, **SALINAN RESMI** + tanggal otomatis).
-  - Pengisian **AcroForm** interaktif dengan opsi *Flatten Form*.
+- **Ubah Teks PDF Langsung (*In-Place Edit*) & Office Intelligence (Rapat Daring, Kalender `.ics`, QR Scanner, WhatsApp & Angka Faktur)**:
+  - Klik langsung kalimat/sel tabel PDF lewat alat **`Ubah Teks`** untuk mengganti tulisan asli PDF di tempat dengan pencocokan font, ukuran `pt`, dan warna kertas otomatis.
+  - Mengenali seluruh hyperlink PDF, URL/email teks biasa, serta undangan **Zoom, Google Meet, & Microsoft Teams** lengkap dengan `Meeting ID`, `Passcode` (auto-salin saat gabung), dan ekspor jadwal *Nota Dinas* ke **Kalender `.ics` / Google Calendar**.
+  - **Pemindai QR Code Otomatis di Dalam PDF** (langsung buka/salin QR TTE & lampiran tanpa HP) + **Pembuat Stempel QR Code 600 DPI Offline**, serta aksi 1-klik **Chat WhatsApp (`wa.me`)**, **Salin Angka Rupiah Bersih**, dan **Salin Nomor Rekening/VA**.
+- **Alat Edit, Isi Cepat Formulir (`✓ / ✗ / ● / Tanggal`), Stempel Bisnis, *Sticky Notes* & AcroForm**:
+  - Tambah Teks, Whiteout, Highlight, Coretan Bebas, **Kotak**, **Lingkaran**, **Panah Penunjuk**, **Catatan Komentar (*Sticky Note*)**, Gambar, **Pad Tanda Tangan**, menu **Isi Cepat Formulir** (*Centang `✓`, Silang `✗`, Titik `●`, Tanggal Hari Ini*), serta **8 Stempel Bisnis Instan** (**LUNAS**, **DISETUJUI**, **DITERIMA**, **RAHASIA**, **DRAFT**, **REVISI**, **URGENT**, **SALINAN RESMI**).
+  - Pengisian **AcroForm** interaktif dengan opsi *Flatten Form*, ditambah **Ekstrak Semua Gambar Asli dari PDF** resolusi penuh.
 - **Sensor Permanen (*True Redaction*), Pembersih Metadata & Enkripsi AES-256**:
   - Alat **Sensor** yang membakar piksel & memusnahkan teks sensitif secara permanen saat disimpan, penghapus metadata tersembunyi (*Sanitize*), serta kunci/buka password **AES-256 (`Ctrl+Shift+P`)**.
 - **Studio Konversi Offline & Searchable OCR PDF 300 DPI**:

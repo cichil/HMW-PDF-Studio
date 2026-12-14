@@ -1,11 +1,13 @@
 import { create } from 'zustand';
 import type {
+  CustomPdfBookmark,
   DocumentPageNumberConfig,
   DocumentWatermarkConfig,
   LoadedSourcePdf,
   MergePosition,
   PageAnnotation,
   PageCropInsets,
+  PdfOutlineItem,
   PdfSecurityConfig,
   RotationAngle,
   SearchMatch,
@@ -30,12 +32,25 @@ import {
 
 export type ConvertSuiteTab = 'excel' | 'img2pdf' | 'pdf2img' | 'searchable';
 
+export interface PersistedTabEntry {
+  filePath: string;
+  activePageIndex: number;
+  zoom: number;
+  fitMode: 'custom' | 'fit-width' | 'fit-page';
+}
+
+export interface PersistedSessionState {
+  activeFilePath?: string;
+  tabs: PersistedTabEntry[];
+}
+
 export interface HistorySnapshot {
   pages: VirtualPage[];
   activePageId: string | null;
   selectedPageIds: string[];
   watermarkConfig: DocumentWatermarkConfig;
   pageNumberConfig: DocumentPageNumberConfig;
+  customBookmarks: CustomPdfBookmark[];
   actionLabel: string;
   timestamp: number;
 }
@@ -59,6 +74,7 @@ export interface DocumentTabSession {
   securityConfig: PdfSecurityConfig;
   watermarkConfig: DocumentWatermarkConfig;
   pageNumberConfig: DocumentPageNumberConfig;
+  customBookmarks: CustomPdfBookmark[];
   sanitizeMetadataOnSave: boolean;
 }
 
@@ -80,6 +96,118 @@ const MAX_HISTORY = 40;
 const SAVED_SIGNATURES_KEY = 'hmw_pdf_studio_signatures_v1';
 const THEME_STORAGE_KEY = 'hmw_pdf_studio_theme_v2';
 const SKIPPED_UPDATE_KEY = 'hmw_pdf_studio_skipped_update_v1';
+const AUTORESTORE_PREF_KEY = 'hmw_pdf_studio_autorestore_v1';
+const LAST_SESSION_TABS_KEY = 'hmw_pdf_studio_last_session_v1';
+
+function loadAutoRestorePref(): boolean {
+  try {
+    const raw = localStorage.getItem(AUTORESTORE_PREF_KEY);
+    if (raw === '0' || raw === 'false') return false;
+  } catch {
+    // Abaikan
+  }
+  return true;
+}
+
+export function loadPersistedSessionFromStorage(): PersistedSessionState | null {
+  try {
+    const raw = localStorage.getItem(LAST_SESSION_TABS_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as PersistedSessionState;
+    if (!parsed || !Array.isArray(parsed.tabs) || parsed.tabs.length === 0) return null;
+    const validTabs = parsed.tabs
+      .filter((t) => typeof t?.filePath === 'string' && t.filePath.trim().length > 0)
+      .slice(0, 12)
+      .map((t) => ({
+        filePath: t.filePath,
+        activePageIndex:
+          typeof t.activePageIndex === 'number' && Number.isFinite(t.activePageIndex)
+            ? Math.max(0, Math.floor(t.activePageIndex))
+            : 0,
+        zoom:
+          typeof t.zoom === 'number' && Number.isFinite(t.zoom)
+            ? Math.min(3.5, Math.max(0.35, t.zoom))
+            : 1.15,
+        fitMode:
+          t.fitMode === 'custom' || t.fitMode === 'fit-width' || t.fitMode === 'fit-page'
+            ? t.fitMode
+            : ('fit-width' as const),
+      }));
+    if (validTabs.length === 0) return null;
+    return {
+      activeFilePath: typeof parsed.activeFilePath === 'string' ? parsed.activeFilePath : undefined,
+      tabs: validTabs,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function saveSessionTabsToStorage(tabs: DocumentTabSession[], activeTabId: string | null): void {
+  try {
+    const diskTabs: PersistedTabEntry[] = [];
+    let activeFilePath: string | undefined;
+
+    for (const t of tabs) {
+      if (!t.currentFilePath) continue;
+      const pageIdx = Math.max(
+        0,
+        t.pages.findIndex((p) => p.id === t.activePageId)
+      );
+      diskTabs.push({
+        filePath: t.currentFilePath,
+        activePageIndex: pageIdx,
+        zoom: t.zoom,
+        fitMode: t.fitMode,
+      });
+      if (t.id === activeTabId) {
+        activeFilePath = t.currentFilePath;
+      }
+    }
+
+    if (diskTabs.length === 0) {
+      localStorage.removeItem(LAST_SESSION_TABS_KEY);
+    } else {
+      localStorage.setItem(
+        LAST_SESSION_TABS_KEY,
+        JSON.stringify({
+          activeFilePath: activeFilePath ?? diskTabs[diskTabs.length - 1]?.filePath,
+          tabs: diskTabs.slice(-12),
+        } satisfies PersistedSessionState)
+      );
+    }
+  } catch {
+    // Abaikan jika localStorage tidak tersedia (mis. unit test tanpa DOM storage penuh)
+  }
+}
+
+export function seedCustomBookmarksFromOutline(
+  outline: PdfOutlineItem[],
+  pages: VirtualPage[]
+): CustomPdfBookmark[] {
+  const result: CustomPdfBookmark[] = [];
+  const walk = (items: PdfOutlineItem[], depth: number) => {
+    for (const item of items) {
+      const targetPage = pages.find(
+        (p) => p.sourceDocId === item.sourceDocId && p.sourcePageIndex === item.sourcePageIndex
+      );
+      const cleanTitle = (item.title || '').trim();
+      if (targetPage && cleanTitle) {
+        const prefix = depth > 0 ? `${'  '.repeat(Math.min(3, depth))}• ` : '';
+        result.push({
+          id: `bm_${crypto.randomUUID()}`,
+          title: `${prefix}${cleanTitle}`,
+          pageId: targetPage.id,
+        });
+      }
+      if (item.items && item.items.length > 0) {
+        walk(item.items, depth + 1);
+      }
+    }
+  };
+  walk(outline, 0);
+  return result;
+}
 
 function loadSkippedUpdateVersion(): string {
   try {
@@ -142,6 +270,7 @@ export interface DocumentStoreState {
   securityConfig: PdfSecurityConfig;
   watermarkConfig: DocumentWatermarkConfig;
   pageNumberConfig: DocumentPageNumberConfig;
+  customBookmarks: CustomPdfBookmark[];
   sanitizeMetadataOnSave: boolean;
 
   activeTool: ToolMode;
@@ -152,6 +281,8 @@ export interface DocumentStoreState {
     aspectRatio: number;
     isSignature?: boolean;
     isStamp?: boolean;
+    isQuickMark?: boolean;
+    isQrCode?: boolean;
   } | null;
 
   zoom: number;
@@ -165,6 +296,7 @@ export interface DocumentStoreState {
   focusMode: boolean;
   commandPaletteOpen: boolean;
   flattenFormsOnSave: boolean;
+  autoRestoreSession: boolean;
 
   searchOpen: boolean;
   searchQuery: string;
@@ -184,6 +316,8 @@ export interface DocumentStoreState {
   cropModalOpen: boolean;
   stampModalOpen: boolean;
   compareModalOpen: boolean;
+  qrModalOpen: boolean;
+  extractImagesModalOpen: boolean;
   updateModalOpen: boolean;
   updateChecking: boolean;
   updateInfo: UpdateCheckResult | null;
@@ -289,6 +423,24 @@ export interface DocumentStoreState {
   setCropModalOpen: (open: boolean) => void;
   setStampModalOpen: (open: boolean) => void;
   setCompareModalOpen: (open: boolean) => void;
+  setQrModalOpen: (open: boolean) => void;
+  setExtractImagesModalOpen: (open: boolean) => void;
+  setAutoRestoreSession: (enabled: boolean) => void;
+  restoreTabViewportState: (
+    filePath: string,
+    view: {
+      activePageIndex: number;
+      zoom: number;
+      fitMode: 'custom' | 'fit-width' | 'fit-page';
+    }
+  ) => void;
+  addBookmark: (title: string, pageId?: string) => void;
+  updateBookmark: (
+    id: string,
+    patch: Partial<Pick<CustomPdfBookmark, 'title' | 'pageId'>>
+  ) => void;
+  deleteBookmark: (id: string) => void;
+  moveBookmark: (id: string, direction: -1 | 1) => void;
   setUpdateModalOpen: (open: boolean) => void;
   dismissUpdateBanner: () => void;
   skipUpdateVersion: (version: string) => void;
@@ -333,6 +485,7 @@ function extractCurrentTabSnapshot(state: DocumentStoreState): Partial<DocumentT
     securityConfig: state.securityConfig,
     watermarkConfig: state.watermarkConfig,
     pageNumberConfig: state.pageNumberConfig,
+    customBookmarks: state.customBookmarks,
     sanitizeMetadataOnSave: state.sanitizeMetadataOnSave,
   };
 }
@@ -357,6 +510,7 @@ function tabToTopLevelFields(tab: DocumentTabSession) {
     securityConfig: tab.securityConfig,
     watermarkConfig: tab.watermarkConfig,
     pageNumberConfig: tab.pageNumberConfig,
+    customBookmarks: tab.customBookmarks,
     sanitizeMetadataOnSave: tab.sanitizeMetadataOnSave,
   };
 }
@@ -370,6 +524,7 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => {
       selectedPageIds: [...s.selectedPageIds],
       watermarkConfig: { ...s.watermarkConfig },
       pageNumberConfig: { ...s.pageNumberConfig },
+      customBookmarks: s.customBookmarks.map((b) => ({ ...b })),
       actionLabel: s.currentActionLabel || 'Kondisi Awal Dokumen',
       timestamp: s.currentActionTimestamp || Date.now(),
     };
@@ -383,6 +538,14 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => {
         s.activeTabId,
         extractCurrentTabSnapshot(merged)
       );
+      if (
+        'currentFilePath' in patch ||
+        'activePageId' in patch ||
+        'zoom' in patch ||
+        'fitMode' in patch
+      ) {
+        saveSessionTabsToStorage(updatedTabs, s.activeTabId);
+      }
       return {
         ...patch,
         tabs: updatedTabs,
@@ -411,6 +574,7 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => {
     securityConfig: createDefaultSecurityConfig(),
     watermarkConfig: createDefaultWatermarkConfig(),
     pageNumberConfig: createDefaultPageNumberConfig(),
+    customBookmarks: [],
     sanitizeMetadataOnSave: false,
 
     activeTool: 'select',
@@ -445,6 +609,7 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => {
     focusMode: false,
     commandPaletteOpen: false,
     flattenFormsOnSave: false,
+    autoRestoreSession: loadAutoRestorePref(),
 
     searchOpen: false,
     searchQuery: '',
@@ -464,6 +629,8 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => {
     cropModalOpen: false,
     stampModalOpen: false,
     compareModalOpen: false,
+    qrModalOpen: false,
+    extractImagesModalOpen: false,
     updateModalOpen: false,
     updateChecking: false,
     updateInfo: null,
@@ -532,6 +699,7 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => {
           securityConfig: createDefaultSecurityConfig(item.source.openPassword),
           watermarkConfig: createDefaultWatermarkConfig(),
           pageNumberConfig: createDefaultPageNumberConfig(),
+          customBookmarks: seedCustomBookmarksFromOutline(item.source.outline, item.pages),
           sanitizeMetadataOnSave: false,
         };
 
@@ -540,6 +708,8 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => {
       }
 
       if (!targetTabToFocus) return;
+
+      saveSessionTabsToStorage(nextTabs, targetTabToFocus.id);
 
       set({
         tabs: nextTabs,
@@ -565,6 +735,8 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => {
       );
       const target = syncedTabs.find((t) => t.id === tabId);
       if (!target) return;
+
+      saveSessionTabsToStorage(syncedTabs, target.id);
 
       set({
         tabs: syncedTabs,
@@ -610,6 +782,7 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => {
       }
 
       if (remainingTabs.length === 0) {
+        saveSessionTabsToStorage([], null);
         set({
           tabs: [],
           activeTabId: null,
@@ -628,6 +801,7 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => {
           securityConfig: createDefaultSecurityConfig(),
           watermarkConfig: createDefaultWatermarkConfig(),
           pageNumberConfig: createDefaultPageNumberConfig(),
+          customBookmarks: [],
           sanitizeMetadataOnSave: false,
           pendingStampImage: null,
           searchMatches: [],
@@ -637,12 +811,14 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => {
       }
 
       if (state.activeTabId && state.activeTabId !== tabId) {
+        saveSessionTabsToStorage(remainingTabs, state.activeTabId);
         set({ tabs: remainingTabs });
         return;
       }
 
       const nextFocusTab =
         remainingTabs[Math.min(closingIdx, remainingTabs.length - 1)];
+      saveSessionTabsToStorage(remainingTabs, nextFocusTab.id);
       set({
         tabs: remainingTabs,
         ...tabToTopLevelFields(nextFocusTab),
@@ -659,9 +835,13 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => {
       if (state.pages.length === 0 || !state.activeTabId) {
         const nextSources = new Map<string, LoadedSourcePdf>();
         const allPages: VirtualPage[] = [];
+        const seededBookmarks: CustomPdfBookmark[] = [];
         for (const item of incoming) {
           nextSources.set(item.source.id, item.source);
           allPages.push(...item.pages);
+          seededBookmarks.push(
+            ...seedCustomBookmarksFromOutline(item.source.outline, item.pages)
+          );
         }
         const firstId = allPages[0]?.id ?? null;
         const newTab: DocumentTabSession = {
@@ -686,9 +866,11 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => {
           securityConfig: createDefaultSecurityConfig(),
           watermarkConfig: createDefaultWatermarkConfig(),
           pageNumberConfig: createDefaultPageNumberConfig(),
+          customBookmarks: seededBookmarks,
           sanitizeMetadataOnSave: false,
         };
 
+        saveSessionTabsToStorage([newTab], newTab.id);
         set({
           tabs: [newTab],
           ...tabToTopLevelFields(newTab),
@@ -699,9 +881,13 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => {
       const snap = pushSnapshot();
       const nextSources = new Map(state.sources);
       const addedPages: VirtualPage[] = [];
+      const incomingBookmarks: CustomPdfBookmark[] = [];
       for (const item of incoming) {
         nextSources.set(item.source.id, item.source);
         addedPages.push(...item.pages);
+        incomingBookmarks.push(
+          ...seedCustomBookmarksFromOutline(item.source.outline, item.pages)
+        );
       }
 
       let nextPages: VirtualPage[];
@@ -726,6 +912,7 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => {
       setActiveTabMutation({
         sources: nextSources,
         pages: nextPages,
+        customBookmarks: [...state.customBookmarks, ...incomingBookmarks],
         past: [...state.past.slice(-(MAX_HISTORY - 1)), snap],
         future: [],
         currentActionLabel: `Gabung PDF (+${addedPages.length} hal)`,
@@ -851,6 +1038,7 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => {
 
       setActiveTabMutation({
         pages: nextPages,
+        customBookmarks: state.customBookmarks.filter((b) => !removeSet.has(b.pageId)),
         activePageId: nextActive,
         selectedPageIds: nextActive ? [nextActive] : [],
         selectedAnnotationId: null,
@@ -1141,6 +1329,7 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => {
         selectedPageIds: prev.selectedPageIds,
         watermarkConfig: prev.watermarkConfig,
         pageNumberConfig: prev.pageNumberConfig,
+        customBookmarks: prev.customBookmarks,
         selectedAnnotationId: null,
         past: state.past.slice(0, -1),
         future: [currentSnap, ...state.future.slice(0, MAX_HISTORY - 1)],
@@ -1161,6 +1350,7 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => {
         selectedPageIds: next.selectedPageIds,
         watermarkConfig: next.watermarkConfig,
         pageNumberConfig: next.pageNumberConfig,
+        customBookmarks: next.customBookmarks,
         selectedAnnotationId: null,
         past: [...state.past.slice(-(MAX_HISTORY - 1)), currentSnap],
         future: state.future.slice(1),
@@ -1343,6 +1533,113 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => {
     setCropModalOpen: (open) => set({ cropModalOpen: open }),
     setStampModalOpen: (open) => set({ stampModalOpen: open }),
     setCompareModalOpen: (open) => set({ compareModalOpen: open }),
+    setQrModalOpen: (open) => set({ qrModalOpen: open }),
+    setExtractImagesModalOpen: (open) => set({ extractImagesModalOpen: open }),
+    setAutoRestoreSession: (enabled) => {
+      try {
+        localStorage.setItem(AUTORESTORE_PREF_KEY, enabled ? '1' : '0');
+      } catch {
+        // Abaikan
+      }
+      set({ autoRestoreSession: enabled });
+    },
+    restoreTabViewportState: (filePath, view) => {
+      const state = get();
+      const lower = filePath.toLowerCase();
+      const updatedTabs = state.tabs.map((t) => {
+        if (!t.currentFilePath || t.currentFilePath.toLowerCase() !== lower) return t;
+        const clampedIdx = Math.max(0, Math.min(t.pages.length - 1, view.activePageIndex));
+        const targetPageId = t.pages[clampedIdx]?.id ?? t.activePageId;
+        return {
+          ...t,
+          activePageId: targetPageId,
+          selectedPageIds: targetPageId ? [targetPageId] : [],
+          zoom: view.zoom,
+          fitMode: view.fitMode,
+        };
+      });
+
+      const activeTab = updatedTabs.find((t) => t.id === state.activeTabId);
+      saveSessionTabsToStorage(updatedTabs, state.activeTabId);
+      set({
+        tabs: updatedTabs,
+        ...(activeTab ? tabToTopLevelFields(activeTab) : {}),
+      });
+    },
+    addBookmark: (title, pageId) => {
+      const state = get();
+      const cleanTitle = title.trim();
+      const targetPageId = pageId || state.activePageId || state.pages[0]?.id;
+      if (!cleanTitle || !targetPageId) return;
+
+      const snap = pushSnapshot();
+      const newBookmark: CustomPdfBookmark = {
+        id: `bm_${crypto.randomUUID()}`,
+        title: cleanTitle,
+        pageId: targetPageId,
+      };
+      setActiveTabMutation({
+        customBookmarks: [...state.customBookmarks, newBookmark],
+        past: [...state.past.slice(-(MAX_HISTORY - 1)), snap],
+        future: [],
+        currentActionLabel: `Tambah Bookmark "${cleanTitle}"`,
+        currentActionTimestamp: Date.now(),
+        isDirty: true,
+      });
+    },
+    updateBookmark: (id, patch) => {
+      const state = get();
+      const snap = pushSnapshot();
+      const next = state.customBookmarks.map((b) =>
+        b.id === id
+          ? {
+              ...b,
+              ...(patch.title !== undefined ? { title: patch.title } : {}),
+              ...(patch.pageId !== undefined ? { pageId: patch.pageId } : {}),
+            }
+          : b
+      );
+      setActiveTabMutation({
+        customBookmarks: next,
+        past: [...state.past.slice(-(MAX_HISTORY - 1)), snap],
+        future: [],
+        currentActionLabel: 'Ubah Bookmark Daftar Isi',
+        currentActionTimestamp: Date.now(),
+        isDirty: true,
+      });
+    },
+    deleteBookmark: (id) => {
+      const state = get();
+      const snap = pushSnapshot();
+      setActiveTabMutation({
+        customBookmarks: state.customBookmarks.filter((b) => b.id !== id),
+        past: [...state.past.slice(-(MAX_HISTORY - 1)), snap],
+        future: [],
+        currentActionLabel: 'Hapus Bookmark Daftar Isi',
+        currentActionTimestamp: Date.now(),
+        isDirty: true,
+      });
+    },
+    moveBookmark: (id, direction) => {
+      const state = get();
+      const idx = state.customBookmarks.findIndex((b) => b.id === id);
+      const targetIdx = idx + direction;
+      if (idx < 0 || targetIdx < 0 || targetIdx >= state.customBookmarks.length) return;
+
+      const snap = pushSnapshot();
+      const next = [...state.customBookmarks];
+      const [moved] = next.splice(idx, 1);
+      next.splice(targetIdx, 0, moved);
+
+      setActiveTabMutation({
+        customBookmarks: next,
+        past: [...state.past.slice(-(MAX_HISTORY - 1)), snap],
+        future: [],
+        currentActionLabel: 'Urutkan Bookmark Daftar Isi',
+        currentActionTimestamp: Date.now(),
+        isDirty: true,
+      });
+    },
     setUpdateModalOpen: (open) => set({ updateModalOpen: open }),
     dismissUpdateBanner: () => set({ updateBannerDismissed: true }),
     skipUpdateVersion: (version) => {

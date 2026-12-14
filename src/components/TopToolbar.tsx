@@ -13,6 +13,7 @@ import {
   Hash,
   History,
   Image,
+  ImageDown,
   LayoutGrid,
   Lock,
   LockOpen,
@@ -23,6 +24,8 @@ import {
   PanelLeft,
   PencilLine,
   Printer,
+  QrCode,
+  RotateCcw,
   Save,
   ScanText,
   Scissors,
@@ -82,6 +85,11 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
   const openConvertSuiteModal = useDocumentStore((s) => s.openConvertSuiteModal);
   const setCropModalOpen = useDocumentStore((s) => s.setCropModalOpen);
   const setCompareModalOpen = useDocumentStore((s) => s.setCompareModalOpen);
+  const setQrModalOpen = useDocumentStore((s) => s.setQrModalOpen);
+  const setExtractImagesModalOpen = useDocumentStore((s) => s.setExtractImagesModalOpen);
+  const autoRestoreSession = useDocumentStore((s) => s.autoRestoreSession);
+  const setAutoRestoreSession = useDocumentStore((s) => s.setAutoRestoreSession);
+  const showToast = useDocumentStore((s) => s.showToast);
   const setUpdateModalOpen = useDocumentStore((s) => s.setUpdateModalOpen);
   const checkForUpdates = useDocumentStore((s) => s.checkForUpdates);
   const updateInfo = useDocumentStore((s) => s.updateInfo);
@@ -262,6 +270,37 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
                   <div className="popover-item-desc">File terakhir &amp; riwayat perubahan (Ctrl+H)</div>
                 </div>
               </button>
+              <button
+                type="button"
+                className="popover-item"
+                onClick={() =>
+                  runAndClose(() => {
+                    const next = !autoRestoreSession;
+                    setAutoRestoreSession(next);
+                    showToast(
+                      next
+                        ? 'Pemulihan Sesi Tab Otomatis diaktifkan.'
+                        : 'Pemulihan Sesi Tab Otomatis dinonaktifkan.',
+                      'info'
+                    );
+                  })
+                }
+              >
+                <span className="popover-icon-chip mint">
+                  <RotateCcw size={14} />
+                </span>
+                <div>
+                  <div className="popover-item-title">
+                    Pulihkan Sesi Tab Otomatis
+                    <span className="inline-mini-badge">
+                      {autoRestoreSession ? 'Aktif' : 'Mati'}
+                    </span>
+                  </div>
+                  <div className="popover-item-desc">
+                    Buka kembali tab &amp; halaman terakhir saat aplikasi dinyalakan
+                  </div>
+                </div>
+              </button>
             </div>
           )}
         </div>
@@ -418,6 +457,20 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
                       <div className="popover-item-desc">Suntik teks agar PDF scan bisa dicopy</div>
                     </div>
                   </button>
+                  <button
+                    type="button"
+                    className="popover-item"
+                    onClick={() => runAndClose(() => setExtractImagesModalOpen(true))}
+                    disabled={pages.length === 0}
+                  >
+                    <span className="popover-icon-chip sky">
+                      <ImageDown size={14} />
+                    </span>
+                    <div>
+                      <div className="popover-item-title">Ekstrak Gambar Asli PDF</div>
+                      <div className="popover-item-desc">Unduh foto/logo tertanam resolusi penuh</div>
+                    </div>
+                  </button>
                 </div>
 
                 {/* Kolom 3: Optimasi, Keamanan & Bandingkan */}
@@ -473,6 +526,20 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
                         )}
                       </div>
                       <div className="popover-item-desc">Kunci, atur izin, atau hapus sandi</div>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    className="popover-item"
+                    onClick={() => runAndClose(() => setQrModalOpen(true))}
+                    disabled={pages.length === 0}
+                  >
+                    <span className="popover-icon-chip mint">
+                      <QrCode size={14} />
+                    </span>
+                    <div>
+                      <div className="popover-item-title">Buat &amp; Tempel QR Code</div>
+                      <div className="popover-item-desc">QR 600 DPI offline untuk link/TTE</div>
                     </div>
                   </button>
                   <button

@@ -2850,3 +2850,235 @@ select option {
   flex-direction: column;
   gap: 7px;
 }
+
+/* ============================================================
+   v2.6.0 — Office Intelligence (Kalender .ics, QR Scanner,
+   WhatsApp / Nominal Rupiah / Rekening, & Editor Daftar Isi)
+   ============================================================ */
+
+.pdf-zoom-schedule-box {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px 8px;
+  border-radius: 12px;
+  background: rgba(255, 216, 194, 0.28);
+  border: 1px solid rgba(217, 116, 63, 0.22);
+}
+
+[data-theme='dark'] .pdf-zoom-schedule-box {
+  background: rgba(245, 158, 11, 0.12);
+  border-color: rgba(251, 191, 36, 0.22);
+}
+
+.pdf-zoom-schedule-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: inherit;
+}
+
+.pdf-zoom-cal-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pdf-qr-hotspot {
+  position: absolute;
+  pointer-events: auto;
+  cursor: pointer;
+  border-radius: 10px;
+  border: 1.5px dashed rgba(4, 120, 87, 0.68);
+  background: rgba(211, 245, 227, 0.14);
+  transition: background 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+  z-index: 26;
+}
+
+.pdf-qr-hotspot:hover,
+.pdf-qr-hotspot.is-hovered {
+  border-style: solid;
+  border-color: #059669;
+  background: rgba(211, 245, 227, 0.34);
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.18);
+  z-index: 34;
+}
+
+.pdf-qr-mini-tag {
+  position: absolute;
+  top: -9px;
+  right: -4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 9999px;
+  background: #047857;
+  color: #ffffff;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  box-shadow: 0 4px 10px -3px rgba(4, 120, 87, 0.55);
+  pointer-events: none;
+}
+
+.pdf-link-hotspot.is-smart-entity.kind-phone-wa {
+  border-bottom: 1.5px dotted rgba(22, 163, 74, 0.65);
+}
+
+.pdf-link-hotspot.is-smart-entity.kind-phone-wa:hover,
+.pdf-link-hotspot.is-smart-entity.kind-phone-wa.is-hovered {
+  background: rgba(211, 245, 227, 0.38);
+  border-bottom: 2px solid #16a34a;
+  z-index: 30;
+}
+
+.pdf-link-hotspot.is-smart-entity.kind-currency-amount {
+  border-bottom: 1.5px dotted rgba(217, 119, 6, 0.58);
+}
+
+.pdf-link-hotspot.is-smart-entity.kind-currency-amount:hover,
+.pdf-link-hotspot.is-smart-entity.kind-currency-amount.is-hovered {
+  background: rgba(255, 216, 194, 0.42);
+  border-bottom: 2px solid #d97706;
+  z-index: 30;
+}
+
+.pdf-link-hotspot.is-smart-entity.kind-bank-account {
+  border-bottom: 1.5px dotted rgba(37, 99, 235, 0.6);
+}
+
+.pdf-link-hotspot.is-smart-entity.kind-bank-account:hover,
+.pdf-link-hotspot.is-smart-entity.kind-bank-account.is-hovered {
+  background: rgba(207, 227, 255, 0.42);
+  border-bottom: 2px solid #2563eb;
+  z-index: 30;
+}
+
+/* Interactive Bookmark / Daftar Isi Editor (Sidebar Left) */
+.bookmark-creator-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.bookmark-title-input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  font-size: 11.5px;
+}
+
+.bookmark-empty-box {
+  margin: 12px 10px;
+  padding: 14px 12px;
+  border-radius: 16px;
+  background: var(--bg-surface-soft, rgba(255, 255, 255, 0.55));
+  border: 1px dashed var(--border-subtle);
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  text-align: center;
+}
+
+.bookmark-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 4px;
+}
+
+.bookmark-item-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.bookmark-item-row:hover {
+  background: rgba(207, 227, 255, 0.34);
+  border-color: rgba(63, 114, 196, 0.18);
+}
+
+[data-theme='dark'] .bookmark-item-row:hover {
+  background: rgba(255, 255, 255, 0.07);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+.bookmark-item-row.is-current {
+  background: rgba(207, 227, 255, 0.48);
+  border-color: rgba(63, 114, 196, 0.32);
+}
+
+[data-theme='dark'] .bookmark-item-row.is-current {
+  background: rgba(59, 130, 246, 0.2);
+  border-color: rgba(96, 165, 250, 0.35);
+}
+
+.bookmark-jump-btn {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  padding: 3px 2px;
+}
+
+.bookmark-item-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bookmark-page-pill {
+  flex-shrink: 0;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 9999px;
+  background: rgba(21, 22, 27, 0.08);
+  color: var(--text-secondary);
+}
+
+[data-theme='dark'] .bookmark-page-pill {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.bookmark-row-actions {
+  display: none;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.bookmark-item-row:hover .bookmark-row-actions {
+  display: inline-flex;
+}
+
+.bookmark-item-row:hover .bookmark-page-pill {
+  display: none;
+}
+
+.bookmark-edit-inline {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}

@@ -1,5 +1,6 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import {
+  loadPersistedSessionFromStorage,
   useDocumentStore,
   type DocumentTabSession,
 } from '@/store/useDocumentStore';
@@ -60,6 +61,12 @@ const StampModal = lazy(() =>
 const ComparePdfModal = lazy(() =>
   import('@/components/ComparePdfModal').then((m) => ({ default: m.ComparePdfModal }))
 );
+const QrGeneratorModal = lazy(() =>
+  import('@/components/QrGeneratorModal').then((m) => ({ default: m.QrGeneratorModal }))
+);
+const ExtractImagesModal = lazy(() =>
+  import('@/components/ExtractImagesModal').then((m) => ({ default: m.ExtractImagesModal }))
+);
 const UpdateModal = lazy(() =>
   import('@/components/UpdateModal').then((m) => ({ default: m.UpdateModal }))
 );
@@ -103,6 +110,8 @@ export const App: React.FC = () => {
   const cropModalOpen = useDocumentStore((s) => s.cropModalOpen);
   const stampModalOpen = useDocumentStore((s) => s.stampModalOpen);
   const compareModalOpen = useDocumentStore((s) => s.compareModalOpen);
+  const qrModalOpen = useDocumentStore((s) => s.qrModalOpen);
+  const extractImagesModalOpen = useDocumentStore((s) => s.extractImagesModalOpen);
   const updateModalOpen = useDocumentStore((s) => s.updateModalOpen);
   const hasUpdateAvailable = useDocumentStore((s) => Boolean(s.updateInfo?.hasUpdate));
   const toastMessage = useDocumentStore((s) => s.toastMessage);
@@ -229,18 +238,79 @@ export const App: React.FC = () => {
     return () => clearTimeout(t);
   }, [toastMessage, clearToast]);
 
+  const startupInitializedRef = useRef(false);
+
   useEffect(() => {
-    if (!window.electronAPI) return;
-    window.electronAPI.getStartupPdf().then(async (payload) => {
-      if (!payload) return;
-      try {
-        const loaded = await loadPdfWithPasswordPrompt(payload);
-        if (loaded) openDocumentsInTabs([loaded]);
-      } catch {
-        showToast('Gagal membuka file PDF dari argumen startup.', 'error');
+    if (!window.electronAPI || startupInitializedRef.current) return;
+    startupInitializedRef.current = true;
+
+    const initialStore = useDocumentStore.getState();
+    const persisted = initialStore.autoRestoreSession
+      ? loadPersistedSessionFromStorage()
+      : null;
+
+    void (async () => {
+      const startupPayload = await window.electronAPI!.getStartupPdf().catch(() => null);
+
+      if (persisted && persisted.tabs.length > 0 && window.electronAPI?.readSessionPdfs) {
+        try {
+          const sessionPayloads = await window.electronAPI.readSessionPdfs(
+            persisted.tabs.map((t) => t.filePath)
+          );
+          const restoredBatch = [];
+          for (const item of sessionPayloads) {
+            try {
+              const loaded = await loadPdfWithPasswordPrompt(item);
+              if (loaded) restoredBatch.push(loaded);
+            } catch {
+              // Lewati file sesi lama yang rusak
+            }
+          }
+
+          if (restoredBatch.length > 0) {
+            openDocumentsInTabs(restoredBatch);
+            const st = useDocumentStore.getState();
+            for (const entry of persisted.tabs) {
+              st.restoreTabViewportState(entry.filePath, {
+                activePageIndex: entry.activePageIndex,
+                zoom: entry.zoom,
+                fitMode: entry.fitMode,
+              });
+            }
+
+            if (!startupPayload && persisted.activeFilePath) {
+              const targetTab = useDocumentStore
+                .getState()
+                .tabs.find(
+                  (t) =>
+                    t.currentFilePath &&
+                    t.currentFilePath.toLowerCase() === persisted.activeFilePath!.toLowerCase()
+                );
+              if (targetTab) {
+                useDocumentStore.getState().switchTab(targetTab.id);
+              }
+            }
+
+            window.setTimeout(() => {
+              const aid = useDocumentStore.getState().activePageId;
+              if (aid) scrollToPageId(aid);
+            }, 140);
+          }
+        } catch {
+          // Abaikan kegagalan pemulihan sesi
+        }
       }
-    });
-  }, [loadPdfWithPasswordPrompt, openDocumentsInTabs, showToast]);
+
+      if (startupPayload) {
+        try {
+          const loaded = await loadPdfWithPasswordPrompt(startupPayload);
+          if (loaded) openDocumentsInTabs([loaded]);
+        } catch {
+          showToast('Gagal membuka file PDF dari argumen startup.', 'error');
+        }
+      }
+    })();
+  }, [loadPdfWithPasswordPrompt, openDocumentsInTabs, scrollToPageId, showToast]);
 
   const handleRequestCloseTab = useCallback(
     (tab: DocumentTabSession) => {
@@ -398,6 +468,7 @@ export const App: React.FC = () => {
             security: state.securityConfig,
             watermark: state.watermarkConfig,
             pageNumbers: state.pageNumberConfig,
+            bookmarks: state.customBookmarks,
             sanitizeMetadata: state.sanitizeMetadataOnSave,
             burnRedactions: true,
           }
@@ -538,6 +609,12 @@ export const App: React.FC = () => {
           break;
         case 'stamp-library':
           if (s.pages.length > 0) s.setStampModalOpen(true);
+          break;
+        case 'qr-generator':
+          if (s.pages.length > 0) s.setQrModalOpen(true);
+          break;
+        case 'extract-images':
+          if (s.pages.length > 0) s.setExtractImagesModalOpen(true);
           break;
         case 'compare-pdfs':
           s.setCompareModalOpen(true);
@@ -954,6 +1031,8 @@ export const App: React.FC = () => {
         {cropModalOpen && <CropPageModal />}
         {stampModalOpen && <StampModal />}
         {compareModalOpen && <ComparePdfModal />}
+        {qrModalOpen && <QrGeneratorModal />}
+        {extractImagesModalOpen && <ExtractImagesModal />}
         {updateModalOpen && <UpdateModal />}
         {hasUpdateAvailable && <UpdateNotificationToast />}
         {passwordPrompt && <PasswordPromptModal promptState={passwordPrompt} />}
