@@ -2,6 +2,14 @@
 
 Seluruh perubahan penting pada proyek **HMW PDF Studio** (*by **HMW Studios***) didokumentasikan di file ini.
 
+## [2.5.0] - 2026-12-14
+
+### Ditambahkan (Deteksi Pintar Undangan Rapat Zoom: Link + Meeting ID + Passcode 1-Klik)
+- **Pengenalan Otomatis Undangan Rapat Zoom (`src/lib/pdfDirectEditAndLinks.ts` & `src/components/PdfLinksLayer.tsx`)**:
+  - Mengenali seluruh variasi tautan Zoom termasuk yang ditulis tanpa `https://` (`zoom.us/j/...`, `us06web.zoom.us/j/...`), **`Meeting ID` / `ID Rapat`** (9–11 digit, termasuk format tabel *Nota Dinas* 2 kolom terpisah), serta **`Passcode / Password / Kode Sandi`**.
+  - **Otomatis Membuat Tautan Gabung Walau Surat Tanpa URL**: Jika *Nota Dinas* hanya mencantumkan angka `Meeting ID` dan `Passcode` tanpa link klik, aplikasi otomatis merangkai tautan `https://zoom.us/j/<MeetingID>` sehingga pengguna tetap bisa bergabung dalam 1 klik.
+  - **Kartu Popover & Lencana `🎥 Zoom Meeting` di Halaman**: Dilengkapi tombol **`Gabung Zoom (+ Salin Passcode)`** (otomatis menyalin Passcode ke clipboard sebelum membuka aplikasi Zoom sehingga tinggal `Ctrl+V`), **`Salin ID`**, dan **`Salin Sandi`**, serta otomatis aktif pula pada PDF *scan* begitu OCR dijalankan.
+
 ## [2.4.1] - 2026-12-14
 
 ### Diperbaiki (Perbaikan Layout & Scroll Layar Sambutan saat Daftar Riwayat Panjang)

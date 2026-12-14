@@ -33,6 +33,26 @@ export interface EditablePdfTextLine {
   sourceKind: 'digital' | 'ocr';
 }
 
+export interface DetectedZoomMeeting {
+  id: string;
+  /** URL resmi untuk bergabung ke Zoom (URL asli dokumen atau https://zoom.us/j/<digits>) */
+  joinUrl: string;
+  /** Meeting ID terformat rapi (mis. "812 3456 7890") */
+  meetingIdFormatted?: string;
+  /** Meeting ID murni angka 9-11 digit (mis. "81234567890") */
+  meetingIdDigits?: string;
+  /** Passcode / Password rapat Zoom (mis. "TKDN2026" atau "123456") */
+  passcode?: string;
+  /** Apakah URL sudah menyertakan parameter ?pwd=... */
+  hasEmbeddedUrlPwd?: boolean;
+  /** Daftar kotak interaktif di halaman (pada URL Zoom, Meeting ID, dan Passcode) */
+  hotspots: Array<{
+    role: 'zoom-url' | 'meeting-id' | 'passcode';
+    box: NormalizedHighlightRect;
+    label: string;
+  }>;
+}
+
 export interface DetectedPdfLink {
   id: string;
   kind: 'external-url' | 'email' | 'internal-page';
@@ -494,6 +514,8 @@ export function sanitizePdfHyperlinkUrl(rawInput: string | null | undefined): {
 
   if (/^www\.[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/i.test(cleaned)) {
     cleaned = `https://${cleaned}`;
+  } else if (/^(?:[a-z0-9-]+\.)?zoom\.(?:us|gov|com\.cn)\//i.test(cleaned)) {
+    cleaned = `https://${cleaned}`;
   }
 
   try {
@@ -515,7 +537,7 @@ export function sanitizePdfHyperlinkUrl(rawInput: string | null | undefined): {
 }
 
 const AUTO_LINK_REGEX =
-  /\b(?:https?:\/\/[^\s<>()"'[\]]+|www\.[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}(?:\/[^\s<>()"'[\]]*)?|[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/gi;
+  /\b(?:https?:\/\/[^\s<>()"'[\]]+|www\.[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}(?:\/[^\s<>()"'[\]]*)?|(?:[a-z0-9-]+\.)?zoom\.(?:us|gov|com\.cn)\/[^\s<>()"'[\]]+|[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/gi;
 
 /**
  * Mendeteksi URL (https://..., http://..., www....) dan alamat email secara otomatis
@@ -566,6 +588,436 @@ export function extractAutoLinksFromTextLines(
   });
 
   return results;
+}
+
+export function formatZoomMeetingId(digitsOnly: string): string {
+  const d = digitsOnly.replace(/\D/g, '');
+  if (d.length === 11) {
+    return `${d.slice(0, 3)} ${d.slice(3, 7)} ${d.slice(7)}`;
+  }
+  if (d.length === 10) {
+    return `${d.slice(0, 3)} ${d.slice(3, 6)} ${d.slice(6)}`;
+  }
+  if (d.length === 9) {
+    return `${d.slice(0, 3)} ${d.slice(3, 6)} ${d.slice(6)}`;
+  }
+  return d;
+}
+
+export function isZoomUrl(rawUrl: string | undefined | null): boolean {
+  if (!rawUrl) return false;
+  try {
+    const parsed = new URL(rawUrl);
+    const host = parsed.hostname.toLowerCase();
+    return (
+      host === 'zoom.us' ||
+      host.endsWith('.zoom.us') ||
+      host === 'zoom.gov' ||
+      host.endsWith('.zoom.gov') ||
+      host === 'zoom.com.cn' ||
+      host.endsWith('.zoom.com.cn')
+    );
+  } catch {
+    return false;
+  }
+}
+
+interface StitchedVisualRow {
+  text: string;
+  y: number;
+  height: number;
+  segments: Array<{
+    start: number;
+    end: number;
+    box: NormalizedHighlightRect;
+  }>;
+}
+
+function stitchLinesIntoVisualRows(
+  lines: Array<{ text: string; box: NormalizedHighlightRect }>
+): StitchedVisualRow[] {
+  const valid = lines.filter((l) => l.text.trim().length > 0 && l.box.width > 0);
+  if (valid.length === 0) return [];
+
+  const sorted = [...valid].sort((a, b) => {
+    const tolY = Math.max(0.0055, Math.min(a.box.height, b.box.height) * 0.55);
+    if (Math.abs(a.box.y - b.box.y) > tolY) {
+      return a.box.y - b.box.y;
+    }
+    return a.box.x - b.box.x;
+  });
+
+  const rows: Array<Array<{ text: string; box: NormalizedHighlightRect }>> = [];
+  for (const item of sorted) {
+    const lastRow = rows[rows.length - 1];
+    if (!lastRow) {
+      rows.push([item]);
+      continue;
+    }
+    const anchor = lastRow[0];
+    const tolY = Math.max(0.0055, Math.min(anchor.box.height, item.box.height) * 0.55);
+    if (Math.abs(item.box.y - anchor.box.y) <= tolY) {
+      lastRow.push(item);
+    } else {
+      rows.push([item]);
+    }
+  }
+
+  return rows.map((cells) => {
+    cells.sort((a, b) => a.box.x - b.box.x);
+    let combined = '';
+    const segments: StitchedVisualRow['segments'] = [];
+    let minY = cells[0].box.y;
+    let maxY = cells[0].box.y + cells[0].box.height;
+
+    for (let i = 0; i < cells.length; i++) {
+      if (i > 0) combined += ' ';
+      const start = combined.length;
+      const cellText = cells[i].text.trim();
+      combined += cellText;
+      const end = combined.length;
+      segments.push({ start, end, box: cells[i].box });
+      minY = Math.min(minY, cells[i].box.y);
+      maxY = Math.max(maxY, cells[i].box.y + cells[i].box.height);
+    }
+
+    return {
+      text: combined,
+      y: minY,
+      height: Math.max(0.012, maxY - minY),
+      segments,
+    };
+  });
+}
+
+function resolveSpanBoxInRow(
+  row: StitchedVisualRow,
+  matchStart: number,
+  matchEnd: number
+): NormalizedHighlightRect {
+  let minX = 1;
+  let maxX = 0;
+  let minY = 1;
+  let maxY = 0;
+  let hit = false;
+
+  for (const seg of row.segments) {
+    if (seg.end <= matchStart || seg.start >= matchEnd) continue;
+    const segLen = Math.max(1, seg.end - seg.start);
+    const localStart = Math.max(0, matchStart - seg.start) / segLen;
+    const localEnd = Math.min(segLen, matchEnd - seg.start) / segLen;
+    const sx1 = seg.box.x + seg.box.width * localStart;
+    const sx2 = seg.box.x + seg.box.width * Math.max(localStart + 0.05, localEnd);
+    minX = Math.min(minX, sx1);
+    maxX = Math.max(maxX, sx2);
+    minY = Math.min(minY, seg.box.y);
+    maxY = Math.max(maxY, seg.box.y + seg.box.height);
+    hit = true;
+  }
+
+  if (!hit) {
+    const fallbackBox = row.segments[0]?.box ?? { x: 0.1, y: row.y, width: 0.3, height: row.height };
+    return fallbackBox;
+  }
+
+  return {
+    x: clamp01(minX),
+    y: clamp01(minY),
+    width: clamp01(Math.max(0.015, maxX - minX)),
+    height: clamp01(Math.max(0.012, maxY - minY)),
+  };
+}
+
+/**
+ * Mengekstrak undangan Rapat Zoom lengkap (Link Zoom, Meeting ID 9-11 digit, serta Passcode / Password)
+ * termasuk format tabel Nota Dinas / Surat Undangan Rapat 2 kolom maupun surat tanpa link URL.
+ */
+export function extractZoomMeetingsFromTextLines(
+  lines: Array<{ text: string; box: NormalizedHighlightRect }>,
+  detectedLinks: DetectedPdfLink[] = []
+): DetectedZoomMeeting[] {
+  const rows = stitchLinesIntoVisualRows(lines);
+  if (rows.length === 0 && detectedLinks.length === 0) return [];
+
+  const fullPageText = rows.map((r) => r.text).join('\n');
+  const mentionsZoomOnPage = /\bzoom\b/i.test(fullPageText);
+
+  interface UrlSignal {
+    url: string;
+    digits?: string;
+    hasEmbeddedPwd: boolean;
+    box: NormalizedHighlightRect;
+    y: number;
+  }
+  interface IdSignal {
+    digits: string;
+    formatted: string;
+    box: NormalizedHighlightRect;
+    y: number;
+  }
+  interface PasscodeSignal {
+    passcode: string;
+    box: NormalizedHighlightRect;
+    y: number;
+  }
+
+  const urlSignals: UrlSignal[] = [];
+  const idSignals: IdSignal[] = [];
+  const passcodeSignals: PasscodeSignal[] = [];
+
+  for (const link of detectedLinks) {
+    if (link.url && isZoomUrl(link.url)) {
+      const idMatch = link.url.match(/\/(?:j|wc\/join|w|s)\/(\d{9,11})\b/i);
+      const hasEmbeddedPwd = /[?&]pwd=[^&#\s]+/i.test(link.url);
+      urlSignals.push({
+        url: link.url,
+        digits: idMatch?.[1],
+        hasEmbeddedPwd,
+        box: link.box,
+        y: link.box.y,
+      });
+    }
+  }
+
+  const MEETING_ID_INLINE_RE =
+    /\b(?:meeting\s*id|zoom\s*id|id\s*(?:meeting|rapat|zoom)|no(?:mor|\.)?\s*meeting)\s*(?:[:=-]\s*|\s+)(\d{3,4}(?:[\s.-]?\d{3,4}){1,2})\b/gi;
+  const MEETING_ID_LABEL_ONLY_RE =
+    /\b(?:meeting\s*id|zoom\s*id|id\s*(?:meeting|rapat|zoom)|no(?:mor|\.)?\s*meeting)\s*[:=-]?\s*$/i;
+  const BARE_ID_VALUE_RE = /^[:=-]?\s*(\d{3,4}(?:[\s.-]?\d{3,4}){1,2})\b/;
+
+  const PASSCODE_INLINE_RE =
+    /\b(?:pass\s*code|passcode|password|kode\s*(?:sandi|akses|passcode)|kata\s*sandi|sandi(?:\s+(?:rapat|zoom|meeting))?|pwd)\s*(?:[:=-]\s*|\s+)([A-Za-z0-9@#$%&*!._+-]{2,28}(?:\s+\d{2,4}){0,2})/gi;
+  const PASSCODE_LABEL_ONLY_RE =
+    /\b(?:pass\s*code|passcode|password|kode\s*(?:sandi|akses|passcode)|kata\s*sandi|sandi(?:\s+(?:rapat|zoom|meeting))?)\s*[:=-]?\s*$/i;
+  const BARE_PASSCODE_VALUE_RE = /^[:=-]?\s*([A-Za-z0-9@#$%&*!._+-]{2,28})\b/;
+
+  const STOP_WORDS = new Set([
+    'tidak',
+    'tanpa',
+    'menyusul',
+    'none',
+    'nil',
+    'meeting',
+    'zoom',
+    'id',
+    'agenda',
+    'waktu',
+    'hari',
+    'tanggal',
+    'pukul',
+    'tempat',
+  ]);
+
+  for (let rIdx = 0; rIdx < rows.length; rIdx++) {
+    const row = rows[rIdx];
+    MEETING_ID_INLINE_RE.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    let foundIdOnRow = false;
+
+    while ((m = MEETING_ID_INLINE_RE.exec(row.text)) !== null) {
+      const digits = m[1].replace(/\D/g, '');
+      if (digits.length >= 9 && digits.length <= 11) {
+        foundIdOnRow = true;
+        idSignals.push({
+          digits,
+          formatted: formatZoomMeetingId(digits),
+          box: resolveSpanBoxInRow(row, m.index, m.index + m[0].length),
+          y: row.y,
+        });
+      }
+    }
+
+    if (!foundIdOnRow && MEETING_ID_LABEL_ONLY_RE.test(row.text) && rows[rIdx + 1]) {
+      const nextRow = rows[rIdx + 1];
+      const bm = nextRow.text.match(BARE_ID_VALUE_RE);
+      if (bm) {
+        const digits = bm[1].replace(/\D/g, '');
+        if (digits.length >= 9 && digits.length <= 11) {
+          idSignals.push({
+            digits,
+            formatted: formatZoomMeetingId(digits),
+            box: resolveSpanBoxInRow(nextRow, 0, bm[0].length),
+            y: nextRow.y,
+          });
+        }
+      }
+    }
+  }
+
+  const hasZoomContext = mentionsZoomOnPage || urlSignals.length > 0 || idSignals.length > 0;
+
+  if (hasZoomContext) {
+    for (let rIdx = 0; rIdx < rows.length; rIdx++) {
+      const row = rows[rIdx];
+      PASSCODE_INLINE_RE.lastIndex = 0;
+      let pm: RegExpExecArray | null;
+      let foundPassOnRow = false;
+
+      while ((pm = PASSCODE_INLINE_RE.exec(row.text)) !== null) {
+        let candidate = pm[1].trim();
+        // Jika token pertama bukan murni angka pendek, ambil token pertama saja agar kata berikutnya tidak terbawa
+        const parts = candidate.split(/\s+/);
+        if (parts.length > 1 && !/^\d{2,4}$/.test(parts[0])) {
+          candidate = parts[0];
+        }
+        candidate = candidate.replace(/[.,;)]+$/, '');
+        if (
+          candidate.length >= 2 &&
+          candidate !== '-' &&
+          !STOP_WORDS.has(candidate.toLowerCase())
+        ) {
+          foundPassOnRow = true;
+          const endPos = pm.index + pm[0].indexOf(pm[1]) + candidate.length;
+          passcodeSignals.push({
+            passcode: candidate,
+            box: resolveSpanBoxInRow(row, pm.index, endPos),
+            y: row.y,
+          });
+        }
+      }
+
+      if (!foundPassOnRow && PASSCODE_LABEL_ONLY_RE.test(row.text) && rows[rIdx + 1]) {
+        const nextRow = rows[rIdx + 1];
+        const bpm = nextRow.text.match(BARE_PASSCODE_VALUE_RE);
+        if (bpm) {
+          const candidate = bpm[1].replace(/[.,;)]+$/, '');
+          if (
+            candidate.length >= 2 &&
+            candidate !== '-' &&
+            !STOP_WORDS.has(candidate.toLowerCase())
+          ) {
+            passcodeSignals.push({
+              passcode: candidate,
+              box: resolveSpanBoxInRow(nextRow, 0, bpm[0].length),
+              y: nextRow.y,
+            });
+          }
+        }
+      }
+    }
+  }
+
+  if (urlSignals.length === 0 && idSignals.length === 0) {
+    return [];
+  }
+
+  const meetings: DetectedZoomMeeting[] = [];
+  const usedIdIndices = new Set<number>();
+  const usedPassIndices = new Set<number>();
+
+  // 1) Rangkai mulai dari setiap URL Zoom yang ditemukan
+  urlSignals.forEach((uSig, uIdx) => {
+    let matchedIdIdx = -1;
+    if (uSig.digits) {
+      matchedIdIdx = idSignals.findIndex(
+        (idS, idx) => !usedIdIndices.has(idx) && idS.digits === uSig.digits
+      );
+    } else if (urlSignals.length === 1 && idSignals.length === 1 && !usedIdIndices.has(0)) {
+      matchedIdIdx = 0;
+    }
+
+    const idSig = matchedIdIdx >= 0 ? idSignals[matchedIdIdx] : undefined;
+    if (matchedIdIdx >= 0) usedIdIndices.add(matchedIdIdx);
+
+    const anchorY = idSig ? idSig.y : uSig.y;
+    let bestPassIdx = -1;
+    let bestDist = Infinity;
+    passcodeSignals.forEach((pSig, pIdx) => {
+      if (usedPassIndices.has(pIdx)) return;
+      const dist = Math.abs(pSig.y - anchorY);
+      if (dist <= 0.3 && dist < bestDist) {
+        bestDist = dist;
+        bestPassIdx = pIdx;
+      }
+    });
+    if (bestPassIdx < 0 && passcodeSignals.length === 1 && !usedPassIndices.has(0)) {
+      bestPassIdx = 0;
+    }
+    const passSig = bestPassIdx >= 0 ? passcodeSignals[bestPassIdx] : undefined;
+    if (bestPassIdx >= 0) usedPassIndices.add(bestPassIdx);
+
+    const digits = idSig?.digits ?? uSig.digits;
+    const hotspots: DetectedZoomMeeting['hotspots'] = [
+      {
+        role: 'zoom-url',
+        box: uSig.box,
+        label: 'Tautan Rapat Zoom',
+      },
+    ];
+    if (idSig) {
+      hotspots.push({
+        role: 'meeting-id',
+        box: idSig.box,
+        label: `Meeting ID: ${idSig.formatted}`,
+      });
+    }
+    if (passSig) {
+      hotspots.push({
+        role: 'passcode',
+        box: passSig.box,
+        label: `Passcode: ${passSig.passcode}`,
+      });
+    }
+
+    meetings.push({
+      id: `zoom_url_${uIdx}_${digits || 'room'}`,
+      joinUrl: uSig.url,
+      meetingIdDigits: digits,
+      meetingIdFormatted: digits ? formatZoomMeetingId(digits) : undefined,
+      passcode: passSig?.passcode,
+      hasEmbeddedUrlPwd: uSig.hasEmbeddedPwd,
+      hotspots,
+    });
+  });
+
+  // 2) Rangkai Meeting ID mandiri (Nota Dinas yang hanya menulis Meeting ID & Passcode tanpa URL!)
+  idSignals.forEach((idSig, idx) => {
+    if (usedIdIndices.has(idx)) return;
+    usedIdIndices.add(idx);
+
+    let bestPassIdx = -1;
+    let bestDist = Infinity;
+    passcodeSignals.forEach((pSig, pIdx) => {
+      if (usedPassIndices.has(pIdx)) return;
+      const dist = Math.abs(pSig.y - idSig.y);
+      if (dist <= 0.3 && dist < bestDist) {
+        bestDist = dist;
+        bestPassIdx = pIdx;
+      }
+    });
+    if (bestPassIdx < 0 && passcodeSignals.length === 1 && !usedPassIndices.has(0)) {
+      bestPassIdx = 0;
+    }
+    const passSig = bestPassIdx >= 0 ? passcodeSignals[bestPassIdx] : undefined;
+    if (bestPassIdx >= 0) usedPassIndices.add(bestPassIdx);
+
+    const hotspots: DetectedZoomMeeting['hotspots'] = [
+      {
+        role: 'meeting-id',
+        box: idSig.box,
+        label: `Meeting ID: ${idSig.formatted}`,
+      },
+    ];
+    if (passSig) {
+      hotspots.push({
+        role: 'passcode',
+        box: passSig.box,
+        label: `Passcode: ${passSig.passcode}`,
+      });
+    }
+
+    meetings.push({
+      id: `zoom_id_${idx}_${idSig.digits}`,
+      joinUrl: `https://zoom.us/j/${idSig.digits}`,
+      meetingIdDigits: idSig.digits,
+      meetingIdFormatted: idSig.formatted,
+      passcode: passSig?.passcode,
+      hasEmbeddedUrlPwd: false,
+      hotspots,
+    });
+  });
+
+  return meetings;
 }
 
 function boxesOverlapSignificantly(a: NormalizedHighlightRect, b: NormalizedHighlightRect): boolean {
@@ -738,4 +1190,52 @@ export async function getDetectedLinksForPage(
   }
 
   return links;
+}
+
+/**
+ * Mengambil baik hyperlink umum maupun undangan Rapat Zoom lengkap (Link + Meeting ID + Passcode)
+ * pada halaman aktif, sekaligus mendeduplikasi tautan URL Zoom agar ditangani oleh kartu Rapat Zoom.
+ */
+export async function getDetectedLinksAndZoomForPage(
+  page: VirtualPage,
+  effectiveRotation?: RotationAngle
+): Promise<{
+  links: DetectedPdfLink[];
+  zoomMeetings: DetectedZoomMeeting[];
+}> {
+  const effRot =
+    effectiveRotation ?? getEffectiveRotation(page.baseRotation, page.addedRotation);
+  const allLinks = await getDetectedLinksForPage(page, effRot);
+  const textLines = await getEditableTextLinesForPage(page, effRot);
+  const unmaskedLines = textLines.filter((l) => !isBoxMaskedByUserEdits(l.box, page));
+  const userTextLines = page.annotations
+    .filter((a) => a.type === 'text' && a.text.trim().length > 2)
+    .map((a) => ({
+      text: a.type === 'text' ? a.text : '',
+      box: { x: a.x, y: a.y, width: a.width, height: a.height },
+    }));
+
+  const combinedLines = [
+    ...unmaskedLines.map((l) => ({ text: l.text, box: l.box })),
+    ...userTextLines,
+  ];
+  const zoomMeetings = extractZoomMeetingsFromTextLines(combinedLines, allLinks);
+
+  if (zoomMeetings.length === 0) {
+    return { links: allLinks, zoomMeetings: [] };
+  }
+
+  const zoomUrlBoxes = zoomMeetings.flatMap((zm) =>
+    zm.hotspots.filter((h) => h.role === 'zoom-url').map((h) => h.box)
+  );
+  const filteredLinks = allLinks.filter(
+    (link) =>
+      !isZoomUrl(link.url) &&
+      !zoomUrlBoxes.some((zb) => boxesOverlapSignificantly(zb, link.box))
+  );
+
+  return {
+    links: filteredLinks,
+    zoomMeetings,
+  };
 }

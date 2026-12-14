@@ -2644,3 +2644,209 @@ select option {
 .pdf-link-pill-btn.primary:hover {
   background: #2a2d37;
 }
+
+/* ============================================================
+   v2.5.0 — Smart Zoom Meeting Detector (Link + Meeting ID + Passcode)
+   ============================================================ */
+
+.pdf-link-hotspot.is-zoom-hotspot {
+  border-bottom: 1.5px dashed rgba(45, 140, 255, 0.65);
+  background: rgba(45, 140, 255, 0.05);
+}
+
+.pdf-link-hotspot.is-zoom-hotspot.role-passcode {
+  border-bottom-color: rgba(63, 174, 122, 0.72);
+  background: rgba(211, 245, 227, 0.14);
+}
+
+.pdf-link-hotspot.is-zoom-hotspot:hover,
+.pdf-link-hotspot.is-zoom-hotspot.is-hovered {
+  background: rgba(45, 140, 255, 0.16);
+  border-bottom: 2px solid #2d8cff;
+  z-index: 28;
+}
+
+.pdf-zoom-hover-card {
+  position: absolute;
+  left: 0;
+  z-index: 40;
+  width: 288px;
+  padding: 11px 12px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(22px) saturate(150%);
+  border: 1px solid rgba(45, 140, 255, 0.35);
+  box-shadow:
+    0 22px 48px -14px rgba(21, 22, 27, 0.36),
+    0 6px 16px -6px rgba(45, 140, 255, 0.2);
+  color: #15161b;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  cursor: default;
+  white-space: normal;
+}
+
+[data-theme='dark'] .pdf-zoom-hover-card,
+[data-theme='dark'] .pdf-zoom-pinned-drawer {
+  background: rgba(19, 23, 35, 0.97);
+  color: #f8fafc;
+  border-color: rgba(96, 165, 250, 0.42);
+}
+
+.pdf-zoom-hover-card.above {
+  bottom: calc(100% + 6px);
+}
+
+.pdf-zoom-hover-card.below {
+  top: calc(100% + 6px);
+}
+
+.pdf-zoom-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pdf-zoom-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: 9999px;
+  background: #cfe3ff;
+  color: #15161b;
+  font-size: 10.5px;
+  font-weight: 800;
+}
+
+.pdf-zoom-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 12px;
+  background: rgba(207, 227, 255, 0.25);
+  border: 1px solid rgba(63, 114, 196, 0.16);
+}
+
+[data-theme='dark'] .pdf-zoom-row {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+.pdf-zoom-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.pdf-zoom-code {
+  font-family: 'Consolas', 'Courier New', monospace;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: inherit;
+  letter-spacing: 0.02em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pdf-zoom-code.passcode {
+  padding: 1px 7px;
+  border-radius: 9999px;
+  background: #d3f5e3;
+  color: #15161b;
+}
+
+.pdf-zoom-join-btn {
+  width: 100%;
+  height: 30px;
+  margin-top: 2px;
+  border-radius: 9999px;
+  border: none;
+  background: #15161b;
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  box-shadow: 0 10px 20px -8px rgba(21, 22, 27, 0.5);
+  transition: transform 0.12s ease, background 0.12s ease;
+}
+
+.pdf-zoom-join-btn:hover {
+  background: #2d8cff;
+  transform: translateY(-1px);
+}
+
+.pdf-zoom-page-corner {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 32;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.pdf-zoom-corner-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 27px;
+  padding: 0 12px;
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  background: rgba(45, 140, 255, 0.92);
+  backdrop-filter: blur(14px);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 10px 24px -8px rgba(45, 140, 255, 0.55);
+  transition: transform 0.14s ease, background 0.14s ease;
+}
+
+.pdf-zoom-corner-pill:hover,
+.pdf-zoom-corner-pill.is-open {
+  background: #15161b;
+  transform: translateY(-1px);
+}
+
+.pdf-zoom-pinned-drawer {
+  width: 298px;
+  padding: 12px;
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(22px) saturate(150%);
+  border: 1px solid rgba(45, 140, 255, 0.35);
+  box-shadow: var(--shadow-float);
+  color: #15161b;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.pdf-zoom-drawer-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--text-secondary);
+}
+
+.pdf-zoom-drawer-item {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}

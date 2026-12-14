@@ -570,6 +570,17 @@ async function runOcrWordIndexingForPage(
     .filter((tok) => !isBoxCoveredByWhiteout(tok.box, page));
 
   ocrTokensCache.set(cacheKey, tokens);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(
+      new CustomEvent('hmw:ocr-page-updated', {
+        detail: {
+          pageId: page.id,
+          sourceDocId: page.sourceDocId,
+          sourcePageIndex: page.sourcePageIndex,
+        },
+      })
+    );
+  }
   return tokens;
 }
 

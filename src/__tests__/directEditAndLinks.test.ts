@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { PDFArray, PDFDict, PDFDocument, PDFName, StandardFonts } from '@cantoo/pdf-lib';
 import {
   extractAutoLinksFromTextLines,
+  extractZoomMeetingsFromTextLines,
+  formatZoomMeetingId,
   groupRawTextRunsIntoEditableLines,
   inferPdfFontStyle,
   sanitizePdfHyperlinkUrl,
@@ -220,5 +222,55 @@ describe('Direct In-Place PDF Text Editing & Smart Hyperlink Recognition (v2.4.0
     const secondLink = reloaded.context.lookup(annots!.get(1), PDFDict);
     expect(secondLink.get(PDFName.of('Subtype'))?.toString()).toBe('/Link');
     expect(secondLink.get(PDFName.of('Dest'))).toBeDefined();
+  });
+
+  it('recognizes bare Zoom links, 2-column Nota Dinas Meeting ID + Passcode tables (even without URL), and avoids false positives', () => {
+    expect(formatZoomMeetingId('81234567890')).toBe('812 3456 7890');
+
+    // 1) Bare Zoom URL tanpa https:// + Meeting ID & Passcode
+    const linesWithBareUrl = [
+      {
+        text: 'Tautan Rapat: us06web.zoom.us/j/81234567890?pwd=abc123xyz',
+        box: { x: 0.12, y: 0.35, width: 0.65, height: 0.02 },
+      },
+      {
+        text: 'Meeting ID : 812 3456 7890   Passcode : RapatOSS2026',
+        box: { x: 0.12, y: 0.39, width: 0.6, height: 0.02 },
+      },
+    ];
+    const autoLinks = extractAutoLinksFromTextLines(linesWithBareUrl);
+    expect(autoLinks).toHaveLength(1);
+    expect(autoLinks[0].url).toBe('https://us06web.zoom.us/j/81234567890?pwd=abc123xyz');
+
+    const zm1 = extractZoomMeetingsFromTextLines(linesWithBareUrl, autoLinks);
+    expect(zm1).toHaveLength(1);
+    expect(zm1[0].joinUrl).toBe('https://us06web.zoom.us/j/81234567890?pwd=abc123xyz');
+    expect(zm1[0].meetingIdDigits).toBe('81234567890');
+    expect(zm1[0].meetingIdFormatted).toBe('812 3456 7890');
+    expect(zm1[0].passcode).toBe('RapatOSS2026');
+    expect(zm1[0].hasEmbeddedUrlPwd).toBe(true);
+    expect(zm1[0].hotspots).toHaveLength(3);
+
+    // 2) Nota Dinas 2 Kolom TANPA Link URL sama sekali (hanya sel terpisah Meeting ID & Kode Sandi)
+    const notaDinasCells = [
+      { text: 'Media', box: { x: 0.15, y: 0.42, width: 0.12, height: 0.018 } },
+      { text: ': Zoom Cloud Meetings', box: { x: 0.34, y: 0.42, width: 0.3, height: 0.018 } },
+      { text: 'ID Rapat', box: { x: 0.15, y: 0.45, width: 0.12, height: 0.018 } },
+      { text: ': 891-2345-6789', box: { x: 0.34, y: 0.45, width: 0.22, height: 0.018 } },
+      { text: 'Kode Sandi', box: { x: 0.15, y: 0.48, width: 0.14, height: 0.018 } },
+      { text: ': TKDN2026', box: { x: 0.34, y: 0.48, width: 0.18, height: 0.018 } },
+    ];
+    const zm2 = extractZoomMeetingsFromTextLines(notaDinasCells, []);
+    expect(zm2).toHaveLength(1);
+    expect(zm2[0].joinUrl).toBe('https://zoom.us/j/89123456789');
+    expect(zm2[0].meetingIdFormatted).toBe('891 2345 6789');
+    expect(zm2[0].passcode).toBe('TKDN2026');
+
+    // 3) Dokumen biasa berisi kata "Password" tanpa Zoom/Meeting ID tidak boleh salah dideteksi sebagai Zoom
+    const nonZoomDoc = [
+      { text: 'Panduan WiFi Kantor', box: { x: 0.1, y: 0.2, width: 0.4, height: 0.02 } },
+      { text: 'Password : KantorAman123', box: { x: 0.1, y: 0.24, width: 0.4, height: 0.02 } },
+    ];
+    expect(extractZoomMeetingsFromTextLines(nonZoomDoc, [])).toHaveLength(0);
   });
 });
