@@ -1,5 +1,5 @@
-import React, { useRef, useState } from 'react';
-import { MessageSquare, ShieldAlert, Trash2, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Link2, MessageSquare, ShieldAlert, Trash2, X } from 'lucide-react';
 import type { PageAnnotation, VirtualPage } from '@/types/pdf';
 import { useDocumentStore } from '@/store/useDocumentStore';
 
@@ -29,6 +29,7 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
   const layerRef = useRef<HTMLDivElement | null>(null);
 
   const activeTool = useDocumentStore((s) => s.activeTool);
+  const editModeOpen = useDocumentStore((s) => s.editModeOpen);
   const toolStyles = useDocumentStore((s) => s.toolStyles);
   const pendingStampImage = useDocumentStore((s) => s.pendingStampImage);
   const setPendingStampImage = useDocumentStore((s) => s.setPendingStampImage);
@@ -81,7 +82,8 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
     activeTool === 'rect' ||
     activeTool === 'ellipse' ||
     activeTool === 'arrow' ||
-    activeTool === 'redact';
+    activeTool === 'redact' ||
+    activeTool === 'link';
 
   const handleLayerPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
@@ -348,6 +350,25 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
           fillColor: toolStyles.redactColor || '#000000',
           overlayLabel: '',
         });
+      } else if (activeTool === 'link') {
+        const newId = `ann_${crypto.randomUUID()}`;
+        addAnnotation(page.id, {
+          id: newId,
+          type: 'link',
+          x,
+          y,
+          width: Math.max(0.05, width),
+          height: Math.max(0.02, height),
+          orientation: 0,
+          linkKind: 'url',
+          url: 'https://',
+          targetPageNumber: 1,
+          label: '',
+          showBorder: true,
+          color: '#2563eb',
+        });
+        setActiveTool('select');
+        setSelectedAnnotation(newId);
       }
       return;
     }
@@ -380,12 +401,29 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
     }
   };
 
+  const textareaRefs = useRef<Map<string, HTMLTextAreaElement>>(new Map());
+  const autoFocusedIdsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (!selectedAnnotationId) return;
+    if (autoFocusedIdsRef.current.has(selectedAnnotationId)) return;
+    const annot = page.annotations.find((a) => a.id === selectedAnnotationId);
+    if (annot && annot.type === 'text' && annot.isDirectEdit) {
+      const el = textareaRefs.current.get(selectedAnnotationId);
+      if (el) {
+        autoFocusedIdsRef.current.add(selectedAnnotationId);
+        el.focus();
+        el.setSelectionRange(0, el.value.length);
+      }
+    }
+  }, [selectedAnnotationId, page.annotations]);
+
   const startAnnotDrag = (
     e: React.PointerEvent,
     annot: PageAnnotation,
     mode: 'move' | 'resize'
   ) => {
-    if (activeTool !== 'select') return;
+    if (activeTool !== 'select' && activeTool !== 'edit-text') return;
     e.stopPropagation();
     setActivePage(page.id, 'single');
     setSelectedAnnotation(annot.id);
@@ -413,7 +451,8 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
     };
   };
 
-  const isPassThrough = activeTool === 'select' || activeTool === 'pan';
+  const isPassThrough =
+    activeTool === 'select' || activeTool === 'pan' || activeTool === 'edit-text';
 
   const cursorStyle =
     pendingStampImage || isDragBoxTool || activeTool === 'draw' || activeTool === 'note'
@@ -611,6 +650,7 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
           cursor: activeTool === 'select' ? 'move' : 'default',
           overflow: annot.type === 'note' ? 'visible' : undefined,
           zIndex: annot.type === 'note' && annot.isOpen ? 20 : undefined,
+          pointerEvents: annot.type === 'link' && !editModeOpen ? 'none' : undefined,
         };
 
         return (
@@ -814,6 +854,55 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
               />
             )}
 
+            {annot.type === 'link' && (
+              <div
+                className="annot-link-box"
+                style={{
+                  width: '100%',
+                  height: '100%',
+                  borderBottom: annot.showBorder
+                    ? `1.5px solid ${annot.color || '#2563eb'}`
+                    : !editModeOpen
+                      ? 'none'
+                      : isSelected
+                        ? '1.5px dashed #2563eb'
+                        : '1px dashed rgba(37,99,235,0.45)',
+                  background: !editModeOpen
+                    ? 'transparent'
+                    : isSelected
+                      ? 'rgba(59, 130, 246, 0.14)'
+                      : 'rgba(59, 130, 246, 0.06)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  padding: '0 4px',
+                  fontSize: 10,
+                  fontWeight: 700,
+                  color: '#1d4ed8',
+                  overflow: 'hidden',
+                  whiteSpace: 'nowrap',
+                }}
+                title={
+                  annot.linkKind === 'page'
+                    ? `Tautan Internal → Halaman ${annot.targetPageNumber || 1}`
+                    : `Tautan Web → ${annot.url || ''}`
+                }
+              >
+                {editModeOpen && (
+                  <>
+                    <Link2 size={10} />
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {annot.linkKind === 'page'
+                        ? `Hal. ${annot.targetPageNumber || 1}`
+                        : annot.url && annot.url !== 'https://'
+                          ? annot.url.replace(/^https?:\/\//, '')
+                          : 'Isi URL di Properti →'}
+                    </span>
+                  </>
+                )}
+              </div>
+            )}
+
             {annot.type === 'text' && (
               <div
                 style={{
@@ -823,34 +912,75 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
                     annot.backgroundColor && annot.backgroundColor !== 'transparent'
                       ? annot.backgroundColor
                       : 'transparent',
+                  boxShadow:
+                    annot.isDirectEdit &&
+                    annot.backgroundColor &&
+                    annot.backgroundColor !== 'transparent'
+                      ? `0 0 0 1.5px ${annot.backgroundColor}`
+                      : undefined,
                 }}
               >
                 <textarea
-                  className="annot-inline-textarea"
+                  ref={(el) => {
+                    if (el) {
+                      textareaRefs.current.set(annot.id, el);
+                    } else {
+                      textareaRefs.current.delete(annot.id);
+                    }
+                  }}
+                  className={`annot-inline-textarea ${annot.isDirectEdit ? 'direct-edit' : ''}`}
                   value={annot.text}
+                  placeholder={annot.isDirectEdit ? 'Kosongkan untuk menghapus teks lama...' : ''}
                   onPointerDown={(e) => {
-                    if (isSelected) {
+                    if (isSelected || activeTool === 'edit-text') {
                       e.stopPropagation();
                     }
                   }}
                   onFocus={() => setSelectedAnnotation(annot.id)}
-                  onChange={(e) =>
-                    updateAnnotation(page.id, annot.id, (prev) =>
-                      prev.type === 'text' ? { ...prev, text: e.target.value } : prev
-                    )
-                  }
+                  onChange={(e) => {
+                    const nextText = e.target.value;
+                    updateAnnotation(page.id, annot.id, (prev) => {
+                      if (prev.type !== 'text') return prev;
+                      if (!prev.isDirectEdit) {
+                        return { ...prev, text: nextText };
+                      }
+                      const visualWidthPt = Math.max(72, visualWidthPx / Math.max(0.2, scale));
+                      const visualHeightPt = Math.max(72, visualHeightPx / Math.max(0.2, scale));
+                      const lines = nextText.split('\n');
+                      const longestChars = Math.max(
+                        1,
+                        ...lines.map((l) => l.length)
+                      );
+                      const charFactor = prev.bold ? 0.62 : 0.56;
+                      const neededWidthNorm = Math.min(
+                        Math.max(0.03, 0.985 - prev.x),
+                        (longestChars * prev.fontSizePt * charFactor + 8) / visualWidthPt
+                      );
+                      const neededHeightNorm = Math.min(
+                        Math.max(0.016, 0.99 - prev.y),
+                        (lines.length * prev.fontSizePt * 1.18 + 3) / visualHeightPt
+                      );
+                      return {
+                        ...prev,
+                        text: nextText,
+                        width: Math.max(prev.width, neededWidthNorm),
+                        height: Math.max(prev.height, neededHeightNorm),
+                      };
+                    });
+                  }}
                   style={{
                     fontSize: `${Math.max(8, annot.fontSizePt * scale)}px`,
                     fontFamily: mapFontCssFamily(annot.fontFamily),
                     fontWeight: annot.bold ? 700 : 400,
                     fontStyle: annot.italic ? 'italic' : 'normal',
                     color: annot.color,
+                    whiteSpace: annot.isDirectEdit ? 'pre' : undefined,
                   }}
                 />
               </div>
             )}
 
-            {isSelected && activeTool === 'select' && (
+            {isSelected && (activeTool === 'select' || activeTool === 'edit-text') && (
               <>
                 <button
                   type="button"

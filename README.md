@@ -1,4 +1,4 @@
-# HMW PDF Studio v2.3.1 — oleh HMW Studios
+# HMW PDF Studio v2.4.0 — oleh HMW Studios
 
 Aplikasi desktop Windows (**HMW PDF Studio**, bagian dari **HMW Studios**) berbasis **Electron + React 19 + TypeScript** dengan antarmuka **Soft Pastel & Ink `#15161b` Glassmorphism** yang ringkas dan modern (Header 1 Baris, *Floating Edit Dock*, Kapsul Navigasi Bawah, *Command Palette* `Ctrl+K`, dan Mode Baca Fokus) untuk membaca, mengedit, mengompresi, melindungi, membandingkan, dan mengonversi dokumen PDF secara **100% lokal (offline)**.
 
@@ -14,6 +14,9 @@ Aplikasi desktop Windows (**HMW PDF Studio**, bagian dari **HMW Studios**) berba
   - **Gabung PDF (`Ctrl+M`)**, **Split & Ekstrak Halaman (`Ctrl+Shift+E`)**, serta **Potong Margin Halaman (*Visual Crop*)** interaktif.
 - **Kompres & Optimasi Ukuran PDF**: 4 preset kompresi lokal (*Seimbang Upload Portal/Email*, *Kualitas Tinggi*, *Ekstra Kecil*, dan *Lossless Object Streams*).
 - **Watermark & Nomor Halaman Otomatis**: Watermark teks maupun logo transparan (tengah atau pola ubin) serta penomoran halaman otomatis (`Halaman 1 dari N`), header/footer, tanggal otomatis, dan *skip cover*.
+- **Ubah Teks PDF Langsung (*In-Place Edit*) & Pengenalan Link Otomatis**:
+  - Klik langsung kalimat/sel tabel PDF lewat alat **`Ubah Teks`** (atau blok teks → **`Ubah Teks`**) untuk mengganti tulisan asli PDF di tempat dengan pencocokan font, ukuran `pt`, dan warna kertas otomatis.
+  - Seluruh hyperlink PDF, lompatan daftar isi halaman internal, maupun teks URL (`https://...`, `www....`) dan email dikenali otomatis & langsung bisa diklik, ditambah fitur **Tambah Link Klik** (`/Subtype /Link`).
 - **Alat Edit, Bentuk Vektor, Stempel Bisnis, *Sticky Notes* & Formulir AcroForm**:
   - Tambah Teks, Whiteout, Highlight, Coretan Bebas, **Kotak**, **Lingkaran**, **Panah Penunjuk**, **Catatan Komentar (*Sticky Note*)**, Gambar, **Pad Tanda Tangan**, serta **8 Stempel Bisnis Instan** (**LUNAS**, **DISETUJUI**, **DITERIMA**, **RAHASIA**, **DRAFT**, **REVISI**, **URGENT**, **SALINAN RESMI** + tanggal otomatis).
   - Pengisian **AcroForm** interaktif dengan opsi *Flatten Form*.

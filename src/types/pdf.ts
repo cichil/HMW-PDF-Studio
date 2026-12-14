@@ -3,7 +3,9 @@ export type RotationAngle = 0 | 90 | 180 | 270;
 export type ToolMode =
   | 'select'
   | 'pan'
+  | 'edit-text'
   | 'text'
+  | 'link'
   | 'whiteout'
   | 'highlight'
   | 'draw'
@@ -36,6 +38,19 @@ export interface TextAnnotation extends BaseAnnotation {
   italic: boolean;
   color: string;
   backgroundColor?: string;
+  /** Menandai penggantian teks asli PDF langsung di tempat (in-place direct text edit) */
+  isDirectEdit?: boolean;
+  originalText?: string;
+}
+
+export interface LinkAnnotation extends BaseAnnotation {
+  type: 'link';
+  linkKind: 'url' | 'page';
+  url?: string;
+  targetPageNumber?: number;
+  label?: string;
+  showBorder?: boolean;
+  color: string;
 }
 
 export interface BoxAnnotation extends BaseAnnotation {
@@ -90,6 +105,7 @@ export interface ImageAnnotation extends BaseAnnotation {
 
 export type PageAnnotation =
   | TextAnnotation
+  | LinkAnnotation
   | BoxAnnotation
   | FreehandAnnotation
   | ShapeAnnotation

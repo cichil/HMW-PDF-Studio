@@ -5,6 +5,7 @@ import {
   Command,
   Crop,
   Download,
+  FilePenLine,
   FilePlus,
   FileSpreadsheet,
   FileText,
@@ -15,6 +16,7 @@ import {
   Image,
   ImagePlus,
   LayoutGrid,
+  Link2,
   Lock,
   Maximize2,
   MessageSquare,
@@ -315,14 +317,40 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         run: () => s.toggleEditMode(),
       },
       {
+        id: 'tool-edit-text',
+        title: 'Ubah / Edit Teks PDF Langsung di Tempat',
+        description: 'Klik kalimat asli di halaman PDF untuk langsung mengganti tulisannya',
+        category: 'Edit & Anotasi',
+        keywords: 'edit ubah ganti teks langsung direct inline kalimat',
+        requiresDoc: true,
+        icon: <FilePenLine size={15} />,
+        run: () => {
+          s.setEditModeOpen(true);
+          s.setActiveTool('edit-text');
+        },
+      },
+      {
         id: 'tool-text',
-        title: 'Tambah Teks Baru di Halaman',
+        title: 'Tambah Kotak Teks Baru di Halaman',
         description: 'Klik pada halaman PDF untuk mengetik teks bebas',
         category: 'Edit & Anotasi',
-        keywords: 'text teks ketik tulisan',
+        keywords: 'text teks ketik tulisan baru',
         requiresDoc: true,
         icon: <Type size={15} />,
         run: () => s.setActiveTool('text'),
+      },
+      {
+        id: 'tool-link',
+        title: 'Tambah Tautan / Hyperlink Klik (URL / Halaman)',
+        description: 'Buat area link web https://, email, atau lompatan halaman internal',
+        category: 'Edit & Anotasi',
+        keywords: 'link hyperlink url tautan email halaman goto',
+        requiresDoc: true,
+        icon: <Link2 size={15} />,
+        run: () => {
+          s.setEditModeOpen(true);
+          s.setActiveTool('link');
+        },
       },
       {
         id: 'tool-highlight',

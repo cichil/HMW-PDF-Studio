@@ -5,9 +5,11 @@ import {
   ChevronDown,
   Circle,
   Eraser,
+  FilePenLine,
   Hand,
   Highlighter,
   ImagePlus,
+  Link2,
   MessageSquare,
   MousePointer,
   PenLine,
@@ -83,7 +85,10 @@ export const FloatingEditDock: React.FC<FloatingEditDockProps> = ({ onInsertImag
     activeTool === 'arrow';
   const isMaskActive = activeTool === 'whiteout' || activeTool === 'redact';
   const isInsertActive =
-    activeTool === 'stamp' || activeTool === 'signature' || activeTool === 'image';
+    activeTool === 'stamp' ||
+    activeTool === 'signature' ||
+    activeTool === 'image' ||
+    activeTool === 'link';
 
   const shapeLabel =
     activeTool === 'draw'
@@ -153,12 +158,22 @@ export const FloatingEditDock: React.FC<FloatingEditDockProps> = ({ onInsertImag
 
           <button
             type="button"
+            className={`tb-btn ${activeTool === 'edit-text' ? 'active' : ''}`}
+            onClick={() => pickTool('edit-text')}
+            title="Ubah / Edit Teks Asli PDF Secara Langsung di Tempat"
+          >
+            <FilePenLine size={14} />
+            <span className="tb-label">Ubah Teks</span>
+          </button>
+
+          <button
+            type="button"
             className={`tb-btn ${activeTool === 'text' ? 'active' : ''}`}
             onClick={() => pickTool('text')}
-            title="Tambah Teks Baru di Halaman"
+            title="Tambah Kotak Teks Baru di Halaman"
           >
             <Type size={14} />
-            <span className="tb-label">Teks</span>
+            <span className="tb-label">Tambah Teks</span>
           </button>
 
           <button
@@ -360,6 +375,19 @@ export const FloatingEditDock: React.FC<FloatingEditDockProps> = ({ onInsertImag
                 <div>
                   <div className="popover-item-title">Sisipkan Gambar</div>
                   <div className="popover-item-desc">Tempel logo, materai, atau foto (PNG/JPG)</div>
+                </div>
+              </button>
+              <button
+                type="button"
+                className={`popover-item ${activeTool === 'link' ? 'is-selected' : ''}`}
+                onClick={() => pickTool('link')}
+              >
+                <span className="popover-icon-chip sky">
+                  <Link2 size={14} />
+                </span>
+                <div>
+                  <div className="popover-item-title">Tambah Link Klik (URL / Halaman)</div>
+                  <div className="popover-item-desc">Buat area hyperlink web, email, atau lompat halaman</div>
                 </div>
               </button>
             </div>

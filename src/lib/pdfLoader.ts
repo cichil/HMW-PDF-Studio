@@ -10,6 +10,7 @@ import type {
 } from '@/types/pdf';
 import { getEffectiveRotation, normalizeRotation } from '@/lib/coordinates';
 import { clearOcrSearchCacheForSource } from '@/lib/smartSearch';
+import { clearDirectEditCacheForSource } from '@/lib/pdfDirectEditAndLinks';
 
 let workerInitialized = false;
 
@@ -44,6 +45,7 @@ export function releasePdfSourceCache(sourceDocId: string): void {
     if (key.startsWith(`${sourceDocId}:`)) formFieldsCache.delete(key);
   }
   clearOcrSearchCacheForSource(sourceDocId);
+  clearDirectEditCacheForSource(sourceDocId);
 }
 
 async function resolveOutlineItems(

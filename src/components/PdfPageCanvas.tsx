@@ -9,6 +9,8 @@ import {
 } from '@/lib/pdfWatermarkAndNumbers';
 import { useDocumentStore } from '@/store/useDocumentStore';
 import { PdfTextLayer } from '@/components/PdfTextLayer';
+import { PdfLinksLayer } from '@/components/PdfLinksLayer';
+import { DirectTextEditLayer } from '@/components/DirectTextEditLayer';
 import { FormFieldsLayer } from '@/components/FormFieldsLayer';
 import { AnnotationLayer } from '@/components/AnnotationLayer';
 import { SearchHighlightsLayer } from '@/components/SearchHighlightsLayer';
@@ -272,10 +274,27 @@ export const PdfPageCanvas: React.FC<PdfPageCanvasProps> = ({
         nightPageFilter={nightPageFilter}
       />
 
+      <PdfLinksLayer
+        page={page}
+        effectiveRotation={effectiveRotation}
+        inViewportRange={inViewportRange}
+        interactive={activeTool === 'select' && !pendingStampImage}
+      />
+
       <FormFieldsLayer
         page={page}
         effectiveRotation={effectiveRotation}
         interactive={activeTool === 'select'}
+      />
+
+      <DirectTextEditLayer
+        page={page}
+        effectiveRotation={effectiveRotation}
+        visualWidthPx={visualWidthPx}
+        visualHeightPx={visualHeightPx}
+        scale={scale}
+        inViewportRange={inViewportRange}
+        getCanvasElement={() => canvasRef.current}
       />
 
       <AnnotationLayer

@@ -2456,3 +2456,184 @@ select option {
 [data-theme='dark'] .update-ready-box {
   background: rgba(63, 174, 122, 0.18);
 }
+
+/* ============================================================
+   v2.4.0 — Direct In-Place PDF Text Editing & Smart Hyperlinks
+   ============================================================ */
+
+.annot-inline-textarea.direct-edit {
+  padding: 0 1px;
+  line-height: 1.12;
+  letter-spacing: -0.005em;
+}
+
+.direct-text-edit-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 11;
+  pointer-events: auto;
+}
+
+.direct-text-line-box {
+  position: absolute;
+  border-radius: 3px;
+  border: 1px dashed rgba(63, 114, 196, 0.42);
+  background: rgba(207, 227, 255, 0.12);
+  cursor: text;
+  transition:
+    background 0.12s ease,
+    border-color 0.12s ease,
+    box-shadow 0.12s ease;
+}
+
+.direct-text-line-box:hover,
+.direct-text-line-box.is-hovered {
+  border: 1.5px solid #3f72c4;
+  background: rgba(207, 227, 255, 0.34);
+  box-shadow: 0 4px 12px -4px rgba(63, 114, 196, 0.35);
+  z-index: 4;
+}
+
+.direct-text-hover-badge {
+  position: absolute;
+  top: -21px;
+  left: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  background: #15161b;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 800;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 6px 14px -4px rgba(21, 22, 27, 0.45);
+}
+
+.direct-edit-empty-hint {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 14px;
+  border-radius: 9999px;
+  background: rgba(21, 22, 27, 0.86);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: var(--shadow-soft);
+}
+
+/* Smart PDF Hyperlink & Auto-Link Recognition Layer */
+.pdf-links-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 9;
+  pointer-events: none;
+}
+
+.pdf-link-hotspot {
+  position: absolute;
+  pointer-events: auto;
+  cursor: pointer;
+  border-radius: 2px;
+  border-bottom: 1.5px solid transparent;
+  transition:
+    background 0.12s ease,
+    border-color 0.12s ease;
+}
+
+.pdf-link-hotspot.is-auto-detected {
+  border-bottom: 1px dashed rgba(63, 114, 196, 0.42);
+}
+
+.pdf-link-hotspot:hover,
+.pdf-link-hotspot.is-hovered {
+  background: rgba(79, 140, 214, 0.14);
+  border-bottom: 1.5px solid #2563eb;
+  z-index: 25;
+}
+
+.pdf-link-preview-pill {
+  position: absolute;
+  left: 0;
+  z-index: 35;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 340px;
+  padding: 4px 6px 4px 9px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(18px) saturate(150%);
+  border: 1px solid rgba(63, 114, 196, 0.35);
+  box-shadow:
+    0 16px 36px -12px rgba(21, 22, 27, 0.32),
+    0 4px 10px -4px rgba(21, 22, 27, 0.14);
+  color: #15161b;
+  white-space: nowrap;
+  cursor: default;
+}
+
+[data-theme='dark'] .pdf-link-preview-pill {
+  background: rgba(20, 24, 36, 0.96);
+  color: #f8fafc;
+  border-color: rgba(96, 165, 250, 0.38);
+}
+
+.pdf-link-preview-pill.above {
+  bottom: calc(100% + 5px);
+}
+
+.pdf-link-preview-pill.below {
+  top: calc(100% + 5px);
+}
+
+.pdf-link-preview-icon {
+  display: inline-flex;
+  align-items: center;
+  color: #2563eb;
+  flex-shrink: 0;
+}
+
+.pdf-link-preview-url {
+  font-size: 11px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 215px;
+}
+
+.pdf-link-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 9999px;
+  border: 1px solid rgba(21, 22, 27, 0.12);
+  background: rgba(21, 22, 27, 0.06);
+  color: inherit;
+  font-size: 10.5px;
+  font-weight: 800;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.pdf-link-pill-btn:hover {
+  background: rgba(21, 22, 27, 0.14);
+}
+
+.pdf-link-pill-btn.primary {
+  background: #15161b;
+  color: #ffffff;
+  border-color: #15161b;
+}
+
+.pdf-link-pill-btn.primary:hover {
+  background: #2a2d37;
+}

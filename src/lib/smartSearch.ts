@@ -67,7 +67,12 @@ function isBoxCoveredByWhiteout(
   const cx = box.x + box.width * 0.5;
   const cy = box.y + box.height * 0.5;
   for (const ann of page.annotations) {
-    if (ann.type !== 'whiteout') continue;
+    const masksOldText =
+      ann.type === 'whiteout' ||
+      ann.type === 'redact' ||
+      (ann.type === 'text' &&
+        (ann.isDirectEdit || (Boolean(ann.backgroundColor) && ann.backgroundColor !== 'transparent')));
+    if (!masksOldText) continue;
     if (
       cx >= ann.x &&
       cx <= ann.x + ann.width &&

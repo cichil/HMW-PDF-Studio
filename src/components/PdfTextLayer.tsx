@@ -1,13 +1,20 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import * as pdfjsLib from 'pdfjs-dist';
-import { Check, Copy, Highlighter, Loader2, ScanText, ShieldAlert } from 'lucide-react';
+import { Check, Copy, Highlighter, Loader2, PenLine, ScanText, ShieldAlert } from 'lucide-react';
 import type {
+  FontFamilyOption,
   NormalizedHighlightRect,
   PageAnnotation,
   RotationAngle,
+  TextAnnotation,
   VirtualPage,
 } from '@/types/pdf';
+import { getVisualPageDimensions } from '@/lib/coordinates';
 import { getCachedPdfProxy } from '@/lib/pdfLoader';
+import {
+  getEditableTextLinesForPage,
+  sampleCanvasPaperAndInkColors,
+} from '@/lib/pdfDirectEditAndLinks';
 import {
   ensurePageOcrTokens,
   peekCachedPageOcrTokens,
@@ -62,7 +69,12 @@ export const PdfTextLayer: React.FC<PdfTextLayerProps> = ({
   const [justCopied, setJustCopied] = useState(false);
 
   const toolStyles = useDocumentStore((s) => s.toolStyles);
+  const addAnnotation = useDocumentStore((s) => s.addAnnotation);
   const addAnnotationsBatch = useDocumentStore((s) => s.addAnnotationsBatch);
+  const setEditModeOpen = useDocumentStore((s) => s.setEditModeOpen);
+  const setActiveTool = useDocumentStore((s) => s.setActiveTool);
+  const setSelectedAnnotation = useDocumentStore((s) => s.setSelectedAnnotation);
+  const setActivePage = useDocumentStore((s) => s.setActivePage);
   const showToast = useDocumentStore((s) => s.showToast);
 
   // Render pdfjs-dist TextLayer untuk halaman PDF digital, atau deteksi halaman scan gambar
@@ -321,6 +333,96 @@ export const PdfTextLayer: React.FC<PdfTextLayerProps> = ({
     }
   };
 
+  const handleEditSelectedText = async () => {
+    if (!selectionBar || selectionBar.boxes.length === 0) return;
+    const rawText = selectionBar.selectedText.replace(/\u00a0/g, ' ').trim();
+    if (!rawText) return;
+
+    const minX = Math.min(...selectionBar.boxes.map((b) => b.x));
+    const minY = Math.min(...selectionBar.boxes.map((b) => b.y));
+    const maxX = Math.max(...selectionBar.boxes.map((b) => b.x + b.width));
+    const maxY = Math.max(...selectionBar.boxes.map((b) => b.y + b.height));
+    const unionBox: NormalizedHighlightRect = {
+      x: minX,
+      y: minY,
+      width: Math.max(0.015, maxX - minX),
+      height: Math.max(0.014, maxY - minY),
+    };
+
+    const { visualHeightPt } = getVisualPageDimensions(
+      page.widthPt,
+      page.heightPt,
+      effectiveRotation
+    );
+
+    let fontSizePt = Math.max(
+      7,
+      Math.min(72, Math.round((selectionBar.boxes[0].height * visualHeightPt * 0.86) * 2) / 2)
+    );
+    let fontFamily: FontFamilyOption = 'Helvetica';
+    let bold = false;
+    let italic = false;
+
+    try {
+      const lines = await getEditableTextLinesForPage(page, effectiveRotation);
+      const cx = unionBox.x + unionBox.width * 0.5;
+      const cy = unionBox.y + unionBox.height * 0.5;
+      const matchedLine = lines.find(
+        (l) =>
+          cx >= l.box.x - 0.015 &&
+          cx <= l.box.x + l.box.width + 0.015 &&
+          cy >= l.box.y - 0.01 &&
+          cy <= l.box.y + l.box.height + 0.01
+      );
+      if (matchedLine) {
+        fontSizePt = matchedLine.fontSizePt;
+        fontFamily = matchedLine.fontFamily;
+        bold = matchedLine.bold;
+        italic = matchedLine.italic;
+      }
+    } catch {
+      // Gunakan ukuran estimasi kotak seleksi
+    }
+
+    const pageShell = hostRef.current?.closest('.pdf-page-shell');
+    const canvas =
+      pageShell?.querySelector<HTMLCanvasElement>('canvas.pdf-page-canvas') ?? null;
+    const sampled = sampleCanvasPaperAndInkColors(canvas, unionBox);
+
+    const editWidth = Math.min(
+      0.992 - unionBox.x,
+      Math.max(unionBox.width * 1.12, unionBox.width + 0.035)
+    );
+    const newId = `ann_${crypto.randomUUID()}`;
+    const directAnnot: TextAnnotation = {
+      id: newId,
+      type: 'text',
+      x: unionBox.x,
+      y: unionBox.y,
+      width: editWidth,
+      height: Math.min(1 - unionBox.y, Math.max(unionBox.height * 1.08, 0.016)),
+      orientation: 0,
+      text: rawText,
+      originalText: rawText,
+      isDirectEdit: true,
+      fontSizePt,
+      fontFamily,
+      bold,
+      italic,
+      color: sampled.textColor,
+      backgroundColor: sampled.backgroundColor,
+    };
+
+    window.getSelection()?.removeAllRanges();
+    setSelectionBar(null);
+    setActivePage(page.id, 'single');
+    setEditModeOpen(true);
+    setActiveTool('edit-text');
+    addAnnotation(page.id, directAnnot);
+    setSelectedAnnotation(newId);
+    showToast('Mode Ubah Teks Langsung aktif — ketik perubahan Anda di halaman.', 'info');
+  };
+
   const handleHighlightSelection = () => {
     if (!selectionBar || selectionBar.boxes.length === 0) return;
     const annots: PageAnnotation[] = selectionBar.boxes.map((b) => ({
@@ -466,6 +568,16 @@ export const PdfTextLayer: React.FC<PdfTextLayerProps> = ({
 
           {selectionBar.boxes.length > 0 && (
             <>
+              <button
+                type="button"
+                className="text-sel-action-btn"
+                onClick={() => void handleEditSelectedText()}
+                title="Ubah / edit teks PDF ini secara langsung di tempat"
+              >
+                <PenLine size={12} />
+                <span>Ubah Teks</span>
+              </button>
+
               <button
                 type="button"
                 className="text-sel-action-btn"

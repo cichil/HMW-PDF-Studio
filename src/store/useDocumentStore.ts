@@ -987,7 +987,11 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => {
         p.id === pageId ? { ...p, annotations: [...p.annotations, annotation] } : p
       );
       const labelMap: Record<PageAnnotation['type'], string> = {
-        text: 'Tambah Teks',
+        text:
+          annotation.type === 'text' && annotation.isDirectEdit
+            ? 'Ubah Teks PDF Langsung'
+            : 'Tambah Teks',
+        link: 'Tambah Tautan (Hyperlink)',
         whiteout: 'Tambah Whiteout',
         highlight: 'Tambah Highlight',
         draw: 'Tambah Coretan',

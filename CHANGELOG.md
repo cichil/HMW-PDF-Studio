@@ -2,6 +2,16 @@
 
 Seluruh perubahan penting pada proyek **HMW PDF Studio** (*by **HMW Studios***) didokumentasikan di file ini.
 
+## [2.4.0] - 2026-12-14
+
+### Ditambahkan (Ubah Teks PDF Langsung di Tempat & Pengenalan Hyperlink Otomatis)
+- **Ubah Teks PDF Langsung (*Direct In-Place PDF Text Editing* — `DirectTextEditLayer.tsx`, `PdfTextLayer.tsx`, & `pdfDirectEditAndLinks.ts`)**:
+  - Alat baru **`Ubah Teks`** di bilah `Edit PDF`, *Command Palette (`Ctrl+K`)*, serta tombol cepat 1-klik **`Ubah Teks`** saat memblok teks pada halaman PDF.
+  - Klik langsung kalimat atau sel tabel pada PDF untuk langsung mengubah tulisannya di tempat: aplikasi otomatis mencocokkan jenis font (*Helvetica / Times Roman / Courier*), *Bold / Italic*, ukuran huruf (`pt`), serta mengambil sampel warna latar kertas & warna tinta langsung dari piksel kanvas halaman agar menyatu tanpa belang (dilengkapi tombol **Pulihkan Teks Asli** dan penyelarasan baseline presisi saat disimpan di `pdfExporter.ts`).
+- **Pengenalan & Klik Link Otomatis (*Smart PDF Hyperlink & Auto-Link Layer* — `PdfLinksLayer.tsx` & `pdfExporter.ts`)**:
+  - Mengenali secara otomatis **3 jenis tautan** begitu PDF dibuka: (1) Hyperlink resmi PDF eksternal (`https://`, `http://`, `mailto:`), (2) Tautan Daftar Isi / lompatan halaman internal dokumen, serta (3) **Auto-Detect teks URL & Email** (`https://...`, `www....`, `nama@domain.id`) meskipun ditulis sebagai teks biasa tanpa tag hyperlink.
+  - Dilengkapi kartu pratinjau kaca mengambang (*hover preview pill*) anti-*phishing* dengan tombol **Buka** & **Salin Link**, pemblokiran protokol berbahaya (`javascript:`, `file:`, `ms-msdt:`), serta alat baru **Tambah Link Klik (URL / Halaman)** di menu *Sisipkan* yang mengekspor objek `/Annot /Subtype /Link` standar ISO PDF.
+
 ## [2.3.1] - 2026-12-12
 
 ### Diperkuat (Security Hardening — Sandbox OS, CSP Ketat, Electron Fuses & SHA-256 Auto-Updater)

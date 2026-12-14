@@ -2,18 +2,22 @@ import {
   degrees,
   EncryptedPDFError,
   LineCapStyle,
+  PDFArray,
   PDFCheckBox,
   PDFDocument,
   PDFDropdown,
   PDFFont,
   PDFImage,
+  PDFName,
   PDFOptionList,
   PDFPage,
   PDFRadioGroup,
+  PDFString,
   PDFTextField,
   rgb,
   StandardFonts,
 } from '@cantoo/pdf-lib';
+import { sanitizePdfHyperlinkUrl } from '@/lib/pdfDirectEditAndLinks';
 import type {
   DocumentPageNumberConfig,
   DocumentWatermarkConfig,
@@ -701,11 +705,12 @@ async function drawAnnotationsOnPdfPage(params: {
 
       if (annot.backgroundColor && annot.backgroundColor !== 'transparent') {
         const bgRect = visualAxisAlignedBoxToPdfRect(annot, geom, effectiveRotation);
+        const padPt = annot.isDirectEdit ? Math.max(1.2, annot.fontSizePt * 0.14) : 0;
         pdfPage.drawRectangle({
-          x: bgRect.x,
-          y: bgRect.y,
-          width: bgRect.width,
-          height: bgRect.height,
+          x: bgRect.x - padPt,
+          y: bgRect.y - padPt,
+          width: bgRect.width + padPt * 2,
+          height: bgRect.height + padPt * 2,
           color: hexToPdfRgb(annot.backgroundColor),
           opacity: 1,
         });
@@ -715,13 +720,14 @@ async function drawAnnotationsOnPdfPage(params: {
       const placement = visualOrientedBoxToPdfPlacement(annot, geom, effectiveRotation);
       const lines = sanitizeWinAnsiText(trimmed).split('\n');
       const fontSize = Math.max(4, annot.fontSizePt);
-      const lineHeight = fontSize * 1.25;
-      const padLeft = 3;
-      const padTop = 2;
+      const lineHeight = annot.isDirectEdit ? fontSize * 1.14 : fontSize * 1.25;
+      const padLeft = annot.isDirectEdit ? 0.4 : 3;
+      const padTop = annot.isDirectEdit ? 0 : 2;
+      const baselineFactor = annot.isDirectEdit ? 0.87 : 0.85;
 
       lines.forEach((line, idx) => {
         if (!line) return;
-        const baselineOffsetDown = padTop + fontSize * 0.85 + idx * lineHeight;
+        const baselineOffsetDown = padTop + fontSize * baselineFactor + idx * lineHeight;
         const lineX =
           placement.topLeftPdf.x +
           placement.rightUnitPdf.x * padLeft +
@@ -740,6 +746,101 @@ async function drawAnnotationsOnPdfPage(params: {
           rotate: degrees(placement.rotateDegreesCCW),
         });
       });
+    }
+  }
+}
+
+/**
+ * Menyematkan objek standar ISO-32000 /Annot /Subtype /Link (baik URL eksternal maupun lompatan halaman internal)
+ * ke dalam array /Annots masing-masing halaman keluaran sehingga hyperlink dapat diklik di seluruh pembaca PDF.
+ */
+function attachLinkAnnotationsToOutputPages(
+  pdfDoc: PDFDocument,
+  outputEntries: Array<{
+    pdfPage: PDFPage;
+    virtualPage: VirtualPage;
+    effectiveRotation: RotationAngle;
+  }>
+): void {
+  const totalOut = outputEntries.length;
+  for (const entry of outputEntries) {
+    const { pdfPage, virtualPage, effectiveRotation } = entry;
+    const linkAnnots = virtualPage.annotations.filter((a) => a.type === 'link');
+    if (linkAnnots.length === 0) continue;
+
+    const cropBox = pdfPage.getCropBox();
+    const geom = {
+      widthPt: cropBox.width || virtualPage.widthPt,
+      heightPt: cropBox.height || virtualPage.heightPt,
+      cropXPt: cropBox.x ?? virtualPage.cropXPt,
+      cropYPt: cropBox.y ?? virtualPage.cropYPt,
+    };
+
+    let annotsArray = pdfPage.node.lookupMaybe(PDFName.of('Annots'), PDFArray);
+    if (!annotsArray) {
+      annotsArray = pdfDoc.context.obj([]) as PDFArray;
+      pdfPage.node.set(PDFName.of('Annots'), annotsArray);
+    }
+
+    for (const annot of linkAnnots) {
+      if (annot.type !== 'link') continue;
+      const rect = visualAxisAlignedBoxToPdfRect(annot, geom, effectiveRotation);
+      if (rect.width <= 0.5 || rect.height <= 0.5) continue;
+
+      if (annot.showBorder) {
+        const pLeft = visualPointToPdfPt(
+          annot.x,
+          annot.y + annot.height,
+          geom,
+          effectiveRotation
+        );
+        const pRight = visualPointToPdfPt(
+          annot.x + annot.width,
+          annot.y + annot.height,
+          geom,
+          effectiveRotation
+        );
+        pdfPage.drawLine({
+          start: pLeft,
+          end: pRight,
+          thickness: 1.1,
+          color: hexToPdfRgb(annot.color || '#2563eb'),
+          opacity: 0.9,
+        });
+      }
+
+      if (annot.linkKind === 'page') {
+        const targetIdx = Math.max(0, Math.min(totalOut - 1, (annot.targetPageNumber || 1) - 1));
+        const targetPage = outputEntries[targetIdx]?.pdfPage;
+        if (!targetPage) continue;
+        const linkRef = pdfDoc.context.register(
+          pdfDoc.context.obj({
+            Type: 'Annot',
+            Subtype: 'Link',
+            Rect: [rect.x, rect.y, rect.x + rect.width, rect.y + rect.height],
+            Border: [0, 0, 0],
+            Dest: [targetPage.ref, PDFName.of('XYZ'), null, null, null],
+          })
+        );
+        annotsArray.push(linkRef);
+      } else {
+        const sanitized = sanitizePdfHyperlinkUrl(annot.url || '');
+        if (!sanitized) continue;
+        const linkRef = pdfDoc.context.register(
+          pdfDoc.context.obj({
+            Type: 'Annot',
+            Subtype: 'Link',
+            Rect: [rect.x, rect.y, rect.x + rect.width, rect.y + rect.height],
+            Border: [0, 0, 0],
+            A: {
+              Type: 'Action',
+              S: 'URI',
+              URI: PDFString.of(sanitized.url),
+            },
+          })
+        );
+        annotsArray.push(linkRef);
+      }
     }
   }
 }
@@ -840,6 +941,12 @@ export async function exportVirtualDocumentToPdfBytes(
         }
       }
 
+      const singleSourceOutEntries: Array<{
+        pdfPage: PDFPage;
+        virtualPage: VirtualPage;
+        effectiveRotation: RotationAngle;
+      }> = [];
+
       for (let outIdx = 0; outIdx < pages.length; outIdx++) {
         const vp = pages[outIdx];
         const pdfPage = originalPdfPages[vp.sourcePageIndex];
@@ -869,7 +976,10 @@ export async function exportVirtualDocumentToPdfBytes(
         });
 
         applyPageCropInsetsToPdfPage(pdfPage, vp, effectiveRotation);
+        singleSourceOutEntries.push({ pdfPage, virtualPage: vp, effectiveRotation });
       }
+
+      attachLinkAnnotationsToOutputPages(doc, singleSourceOutEntries);
 
       if (options.sanitizeMetadata) {
         wipeDocumentMetadata(doc);
@@ -895,6 +1005,11 @@ export async function exportVirtualDocumentToPdfBytes(
   }
 
   const outDoc = await PDFDocument.create();
+  const multiOutEntries: Array<{
+    pdfPage: PDFPage;
+    virtualPage: VirtualPage;
+    effectiveRotation: RotationAngle;
+  }> = [];
 
   for (let outIdx = 0; outIdx < pages.length; outIdx++) {
     const vp = pages[outIdx];
@@ -950,6 +1065,7 @@ export async function exportVirtualDocumentToPdfBytes(
         });
 
         applyPageCropInsetsToPdfPage(burnedPage, zeroRotVp, 0);
+        multiOutEntries.push({ pdfPage: burnedPage, virtualPage: zeroRotVp, effectiveRotation: 0 });
       }
     }
 
@@ -983,8 +1099,11 @@ export async function exportVirtualDocumentToPdfBytes(
       });
 
       applyPageCropInsetsToPdfPage(copiedPage, vp, effectiveRotation);
+      multiOutEntries.push({ pdfPage: copiedPage, virtualPage: vp, effectiveRotation });
     }
   }
+
+  attachLinkAnnotationsToOutputPages(outDoc, multiOutEntries);
 
   if (options.sanitizeMetadata || anyPageHasRedaction) {
     wipeDocumentMetadata(outDoc);

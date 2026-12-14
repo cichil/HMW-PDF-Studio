@@ -45,15 +45,15 @@ export function isSafeExternalUrl(rawUrl: string): boolean {
   if (typeof rawUrl !== 'string' || rawUrl.length > 2048) return false;
   try {
     const parsed = new URL(rawUrl);
-    if (parsed.protocol === 'https:') return true;
-    if (parsed.protocol === 'ms-windows-store:') return true;
-    if (
-      !app.isPackaged &&
-      parsed.protocol === 'http:' &&
-      (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')
-    ) {
-      return true;
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return Boolean(parsed.hostname && parsed.hostname.length > 0);
     }
+    if (parsed.protocol === 'mailto:') {
+      return /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}(\?[a-zA-Z0-9=&%._+-]*)?$/.test(
+        rawUrl.slice('mailto:'.length)
+      );
+    }
+    if (parsed.protocol === 'ms-windows-store:') return true;
     return false;
   } catch {
     return false;

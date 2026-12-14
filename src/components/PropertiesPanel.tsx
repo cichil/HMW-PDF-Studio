@@ -2,14 +2,17 @@ import React from 'react';
 import {
   Bold,
   Copy,
+  ExternalLink,
   FilePlus,
   Italic,
   RotateCcw,
   RotateCw,
   Trash2,
+  Undo2,
 } from 'lucide-react';
 import { useDocumentStore } from '@/store/useDocumentStore';
 import { getEffectiveRotation } from '@/lib/coordinates';
+import { sanitizePdfHyperlinkUrl } from '@/lib/pdfDirectEditAndLinks';
 import type { FontFamilyOption, MergePosition, PageAnnotation } from '@/types/pdf';
 
 interface PropertiesPanelProps {
@@ -67,8 +70,12 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({ onMergePdf }) 
             <span className="prop-title">
               Edit{' '}
               {selectedAnnot.type === 'text'
-                ? 'Teks'
-                : selectedAnnot.type === 'whiteout'
+                ? selectedAnnot.isDirectEdit
+                  ? 'Teks PDF Langsung'
+                  : 'Kotak Teks'
+                : selectedAnnot.type === 'link'
+                  ? 'Tautan (Hyperlink)'
+                  : selectedAnnot.type === 'whiteout'
                   ? 'Whiteout'
                   : selectedAnnot.type === 'highlight'
                     ? 'Highlight'
@@ -216,27 +223,211 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({ onMergePdf }) 
               </div>
 
               <div className="prop-row">
-                <span className="prop-label">Latar Belakang</span>
+                <span className="prop-label">
+                  {selectedAnnot.isDirectEdit ? 'Penutup' : 'Latar'}
+                </span>
+                <div style={{ display: 'flex', gap: 5, alignItems: 'center', flex: 1, minWidth: 0, justifyContent: 'flex-end' }}>
+                  <select
+                    className="prop-select"
+                    style={{ maxWidth: 132, minWidth: 0 }}
+                    value={
+                      !selectedAnnot.backgroundColor ||
+                      selectedAnnot.backgroundColor === 'transparent'
+                        ? 'transparent'
+                        : selectedAnnot.backgroundColor === '#ffffff' ||
+                            selectedAnnot.backgroundColor === '#fef9c3'
+                          ? selectedAnnot.backgroundColor
+                          : 'custom'
+                    }
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val === 'custom') return;
+                      updateAnnotation(
+                        activePage.id,
+                        selectedAnnot.id,
+                        (prev) =>
+                          prev.type === 'text' ? { ...prev, backgroundColor: val } : prev,
+                        true
+                      );
+                    }}
+                  >
+                    <option value="transparent">Transparan</option>
+                    <option value="#ffffff">Putih Kertas</option>
+                    <option value="#fef9c3">Kuning Muda</option>
+                    <option value="custom">Sesuai Sampel Kertas</option>
+                  </select>
+                  <input
+                    type="color"
+                    title="Pilih warna penutup latar kertas"
+                    style={{ width: 28, height: 28, padding: 1, borderRadius: 8, flexShrink: 0, cursor: 'pointer' }}
+                    value={
+                      selectedAnnot.backgroundColor &&
+                      selectedAnnot.backgroundColor !== 'transparent'
+                        ? selectedAnnot.backgroundColor
+                        : '#ffffff'
+                    }
+                    onChange={(e) =>
+                      updateAnnotation(
+                        activePage.id,
+                        selectedAnnot.id,
+                        (prev) =>
+                          prev.type === 'text'
+                            ? { ...prev, backgroundColor: e.target.value }
+                            : prev,
+                        true
+                      )
+                    }
+                  />
+                </div>
+              </div>
+
+              {selectedAnnot.isDirectEdit &&
+                typeof selectedAnnot.originalText === 'string' &&
+                selectedAnnot.text !== selectedAnnot.originalText && (
+                  <button
+                    type="button"
+                    className="tb-btn"
+                    style={{ width: '100%', justifyContent: 'center', marginTop: 4 }}
+                    onClick={() =>
+                      updateAnnotation(
+                        activePage.id,
+                        selectedAnnot.id,
+                        (prev) =>
+                          prev.type === 'text'
+                            ? { ...prev, text: prev.originalText ?? prev.text }
+                            : prev,
+                        true
+                      )
+                    }
+                  >
+                    <Undo2 size={13} />
+                    <span>Pulihkan Teks Asli</span>
+                  </button>
+                )}
+            </>
+          )}
+
+          {selectedAnnot.type === 'link' && (
+            <>
+              <div className="prop-row">
+                <span className="prop-label">Jenis Tujuan</span>
                 <select
                   className="prop-select"
-                  value={selectedAnnot.backgroundColor || 'transparent'}
+                  value={selectedAnnot.linkKind}
                   onChange={(e) =>
                     updateAnnotation(
                       activePage.id,
                       selectedAnnot.id,
                       (prev) =>
-                        prev.type === 'text'
-                          ? { ...prev, backgroundColor: e.target.value }
+                        prev.type === 'link'
+                          ? { ...prev, linkKind: e.target.value as 'url' | 'page' }
                           : prev,
                       true
                     )
                   }
                 >
-                  <option value="transparent">Transparan</option>
-                  <option value="#ffffff">Putih Pekat</option>
-                  <option value="#fef9c3">Kuning Muda</option>
+                  <option value="url">URL Web / Email</option>
+                  <option value="page">Lompat ke Halaman PDF</option>
                 </select>
               </div>
+
+              {selectedAnnot.linkKind === 'url' ? (
+                <div>
+                  <div className="prop-label" style={{ marginBottom: 4 }}>
+                    Alamat URL atau Email
+                  </div>
+                  <input
+                    type="text"
+                    className="prop-input"
+                    style={{ width: '100%' }}
+                    placeholder="https://contoh.com atau email@domain.id"
+                    value={selectedAnnot.url || ''}
+                    onChange={(e) =>
+                      updateAnnotation(activePage.id, selectedAnnot.id, (prev) =>
+                        prev.type === 'link' ? { ...prev, url: e.target.value } : prev
+                      )
+                    }
+                  />
+                  <button
+                    type="button"
+                    className="tb-btn"
+                    style={{ width: '100%', justifyContent: 'center', marginTop: 6 }}
+                    onClick={() => {
+                      const parsed = sanitizePdfHyperlinkUrl(selectedAnnot.url || '');
+                      if (!parsed) {
+                        useDocumentStore
+                          .getState()
+                          .showToast('Masukkan URL https:// atau alamat email yang valid.', 'error');
+                        return;
+                      }
+                      if (window.electronAPI?.openExternalUrl) {
+                        void window.electronAPI.openExternalUrl(parsed.url);
+                      } else {
+                        window.open(parsed.url, '_blank', 'noopener,noreferrer');
+                      }
+                    }}
+                  >
+                    <ExternalLink size={13} />
+                    <span>Uji Buka Tautan</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="prop-row">
+                  <span className="prop-label">Halaman Tujuan</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={Math.max(1, pages.length)}
+                    className="prop-input"
+                    style={{ width: 72 }}
+                    value={selectedAnnot.targetPageNumber || 1}
+                    onChange={(e) =>
+                      updateAnnotation(
+                        activePage.id,
+                        selectedAnnot.id,
+                        (prev) =>
+                          prev.type === 'link'
+                            ? {
+                                ...prev,
+                                targetPageNumber: Math.max(
+                                  1,
+                                  Math.min(pages.length, Number(e.target.value) || 1)
+                                ),
+                              }
+                            : prev,
+                        true
+                      )
+                    }
+                  />
+                </div>
+              )}
+
+              <label
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  fontSize: 12,
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  marginTop: 4,
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={Boolean(selectedAnnot.showBorder)}
+                  onChange={(e) =>
+                    updateAnnotation(
+                      activePage.id,
+                      selectedAnnot.id,
+                      (prev) =>
+                        prev.type === 'link' ? { ...prev, showBorder: e.target.checked } : prev,
+                      true
+                    )
+                  }
+                />
+                <span>Tampilkan garis bawah biru</span>
+              </label>
             </>
           )}
 
