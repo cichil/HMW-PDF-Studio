@@ -89,6 +89,8 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
   const setExtractImagesModalOpen = useDocumentStore((s) => s.setExtractImagesModalOpen);
   const autoRestoreSession = useDocumentStore((s) => s.autoRestoreSession);
   const setAutoRestoreSession = useDocumentStore((s) => s.setAutoRestoreSession);
+  const autoOcrScannedPages = useDocumentStore((s) => s.autoOcrScannedPages);
+  const setAutoOcrScannedPages = useDocumentStore((s) => s.setAutoOcrScannedPages);
   const showToast = useDocumentStore((s) => s.showToast);
   const setUpdateModalOpen = useDocumentStore((s) => s.setUpdateModalOpen);
   const checkForUpdates = useDocumentStore((s) => s.checkForUpdates);
@@ -298,6 +300,37 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
                   </div>
                   <div className="popover-item-desc">
                     Buka kembali tab &amp; halaman terakhir saat aplikasi dinyalakan
+                  </div>
+                </div>
+              </button>
+              <button
+                type="button"
+                className="popover-item"
+                onClick={() =>
+                  runAndClose(() => {
+                    const next = !autoOcrScannedPages;
+                    setAutoOcrScannedPages(next);
+                    showToast(
+                      next
+                        ? 'Auto-OCR Halaman Scan Otomatis diaktifkan.'
+                        : 'Auto-OCR Halaman Scan Otomatis dinonaktifkan.',
+                      'info'
+                    );
+                  })
+                }
+              >
+                <span className="popover-icon-chip sky">
+                  <ScanText size={14} />
+                </span>
+                <div>
+                  <div className="popover-item-title">
+                    Auto-OCR Halaman Scan
+                    <span className="inline-mini-badge">
+                      {autoOcrScannedPages ? 'Aktif' : 'Mati'}
+                    </span>
+                  </div>
+                  <div className="popover-item-desc">
+                    Pindai teks, Zoom, &amp; kontak otomatis pada PDF hasil scan
                   </div>
                 </div>
               </button>

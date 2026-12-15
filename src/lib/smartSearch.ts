@@ -1,3 +1,4 @@
+import { OPS, type PDFPageProxy } from 'pdfjs-dist';
 import type {
   NormalizedHighlightRect,
   SearchMatch,
@@ -47,6 +48,44 @@ const ocrTokensCache = new Map<
   string,
   Array<{ text: string; box: NormalizedHighlightRect; sourceKind: 'ocr' }>
 >();
+
+// Deduplikasi promise OCR yang sedang berjalan agar halaman yang sama tidak dipindai 2x bersamaan
+const ocrInFlightMap = new Map<
+  string,
+  Promise<Array<{ text: string; box: NormalizedHighlightRect; sourceKind: 'ocr' }>>
+>();
+
+let autoOcrSerialChain: Promise<void> = Promise.resolve();
+
+/**
+ * Mendeteksi apakah suatu halaman PDF merupakan hasil scan gambar (memiliki operator gambar raster
+ * tetapi minim/tanpa teks digital bawaan, termasuk PDF scan dengan watermark pendek seperti "CamScanner").
+ * Halaman A4 kosong murni (0 gambar & 0 teks) akan mengembalikan `false` agar tidak membuang CPU OCR.
+ */
+export async function detectIsScannedImagePdfPage(
+  pdfPage: PDFPageProxy,
+  printableChars: number
+): Promise<boolean> {
+  if (printableChars >= 42) return false;
+  try {
+    const opList = await pdfPage.getOperatorList();
+    const fns = opList.fnArray;
+    for (let i = 0; i < fns.length; i++) {
+      const fn = fns[i];
+      if (
+        fn === OPS.paintImageXObject ||
+        fn === OPS.paintInlineImageXObject ||
+        fn === OPS.paintImageMaskXObject ||
+        fn === OPS.paintImageXObjectRepeat
+      ) {
+        return true;
+      }
+    }
+    return false;
+  } catch {
+    return printableChars < 8;
+  }
+}
 
 export function clearOcrSearchCacheForSource(sourceDocId: string): void {
   for (const key of Array.from(ocrTokensCache.keys())) {
@@ -493,15 +532,11 @@ function parseTsvFallbackInBrowser(tsv: string | null | undefined): OcrWordBox[]
   return words;
 }
 
-async function runOcrWordIndexingForPage(
+async function executeOcrWordIndexingForPage(
   page: VirtualPage,
-  lang: 'ind+eng' | 'ind' | 'eng'
+  lang: 'ind+eng' | 'ind' | 'eng',
+  cacheKey: string
 ): Promise<Array<{ text: string; box: NormalizedHighlightRect; sourceKind: 'ocr' }>> {
-  const effRot = getEffectiveRotation(page.baseRotation, page.addedRotation);
-  const cacheKey = `${page.sourceDocId}:${page.sourcePageIndex}:${effRot}:${lang}`;
-  const cached = ocrTokensCache.get(cacheKey);
-  if (cached) return cached;
-
   const pdfDoc = getCachedPdfProxy(page.sourceDocId);
   if (!pdfDoc) return [];
 
@@ -607,11 +642,67 @@ export function peekCachedPageOcrTokens(
   return null;
 }
 
+async function runOcrWordIndexingForPage(
+  page: VirtualPage,
+  lang: 'ind+eng' | 'ind' | 'eng'
+): Promise<Array<{ text: string; box: NormalizedHighlightRect; sourceKind: 'ocr' }>> {
+  const effRot = getEffectiveRotation(page.baseRotation, page.addedRotation);
+  const cacheKey = `${page.sourceDocId}:${page.sourcePageIndex}:${effRot}:${lang}`;
+  const cached = ocrTokensCache.get(cacheKey);
+  if (cached) return cached;
+
+  const existingInFlight = ocrInFlightMap.get(cacheKey);
+  if (existingInFlight) return existingInFlight;
+
+  const promise = executeOcrWordIndexingForPage(page, lang, cacheKey).finally(() => {
+    ocrInFlightMap.delete(cacheKey);
+  });
+  ocrInFlightMap.set(cacheKey, promise);
+  return promise;
+}
+
 export async function ensurePageOcrTokens(
   page: VirtualPage,
   lang: 'ind+eng' | 'ind' | 'eng' = 'ind+eng'
 ): Promise<Array<{ text: string; box: NormalizedHighlightRect; sourceKind: 'ocr' }>> {
   return runOcrWordIndexingForPage(page, lang);
+}
+
+/**
+ * Mengantrekan pemindaian Auto-OCR latar belakang secara berurutan (1 halaman per waktu)
+ * agar halaman aktif selesai lebih dulu tanpa membebani UI saat pengguna menggulir dokumen scan.
+ */
+export function scheduleBackgroundPageOcr(
+  page: VirtualPage,
+  lang: 'ind+eng' | 'ind' | 'eng' = 'ind+eng',
+  shouldStillRun?: () => boolean
+): Promise<Array<{ text: string; box: NormalizedHighlightRect; sourceKind: 'ocr' }>> {
+  if (isPageOcrCached(page, lang)) {
+    return Promise.resolve(peekCachedPageOcrTokens(page, lang) ?? []);
+  }
+
+  return new Promise((resolve) => {
+    autoOcrSerialChain = autoOcrSerialChain
+      .then(async () => {
+        if (shouldStillRun && !shouldStillRun()) {
+          resolve([]);
+          return;
+        }
+        if (isPageOcrCached(page, lang)) {
+          resolve(peekCachedPageOcrTokens(page, lang) ?? []);
+          return;
+        }
+        try {
+          const tokens = await runOcrWordIndexingForPage(page, lang);
+          resolve(tokens);
+        } catch {
+          resolve([]);
+        }
+      })
+      .catch(() => {
+        resolve([]);
+      });
+  });
 }
 
 /**

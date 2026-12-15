@@ -97,11 +97,22 @@ const SAVED_SIGNATURES_KEY = 'hmw_pdf_studio_signatures_v1';
 const THEME_STORAGE_KEY = 'hmw_pdf_studio_theme_v2';
 const SKIPPED_UPDATE_KEY = 'hmw_pdf_studio_skipped_update_v1';
 const AUTORESTORE_PREF_KEY = 'hmw_pdf_studio_autorestore_v1';
+const AUTO_OCR_SCAN_PREF_KEY = 'hmw_pdf_studio_auto_ocr_scan_v1';
 const LAST_SESSION_TABS_KEY = 'hmw_pdf_studio_last_session_v1';
 
 function loadAutoRestorePref(): boolean {
   try {
     const raw = localStorage.getItem(AUTORESTORE_PREF_KEY);
+    if (raw === '0' || raw === 'false') return false;
+  } catch {
+    // Abaikan
+  }
+  return true;
+}
+
+function loadAutoOcrScanPref(): boolean {
+  try {
+    const raw = localStorage.getItem(AUTO_OCR_SCAN_PREF_KEY);
     if (raw === '0' || raw === 'false') return false;
   } catch {
     // Abaikan
@@ -297,6 +308,7 @@ export interface DocumentStoreState {
   commandPaletteOpen: boolean;
   flattenFormsOnSave: boolean;
   autoRestoreSession: boolean;
+  autoOcrScannedPages: boolean;
 
   searchOpen: boolean;
   searchQuery: string;
@@ -426,6 +438,7 @@ export interface DocumentStoreState {
   setQrModalOpen: (open: boolean) => void;
   setExtractImagesModalOpen: (open: boolean) => void;
   setAutoRestoreSession: (enabled: boolean) => void;
+  setAutoOcrScannedPages: (enabled: boolean) => void;
   restoreTabViewportState: (
     filePath: string,
     view: {
@@ -610,6 +623,7 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => {
     commandPaletteOpen: false,
     flattenFormsOnSave: false,
     autoRestoreSession: loadAutoRestorePref(),
+    autoOcrScannedPages: loadAutoOcrScanPref(),
 
     searchOpen: false,
     searchQuery: '',
@@ -1542,6 +1556,14 @@ export const useDocumentStore = create<DocumentStoreState>((set, get) => {
         // Abaikan
       }
       set({ autoRestoreSession: enabled });
+    },
+    setAutoOcrScannedPages: (enabled) => {
+      try {
+        localStorage.setItem(AUTO_OCR_SCAN_PREF_KEY, enabled ? '1' : '0');
+      } catch {
+        // Abaikan
+      }
+      set({ autoOcrScannedPages: enabled });
     },
     restoreTabViewportState: (filePath, view) => {
       const state = get();

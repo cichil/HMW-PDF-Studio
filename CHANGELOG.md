@@ -2,6 +2,16 @@
 
 Seluruh perubahan penting pada proyek **HMW PDF Studio** (*by **HMW Studios***) didokumentasikan di file ini.
 
+## [2.6.1] - 2026-12-15
+
+### Ditambahkan & Ditingkatkan (Auto-OCR Latar Belakang Otomatis pada PDF Hasil Scan)
+- **Auto-OCR Otomatis Tanpa Klik saat Membuka PDF Hasil Scan (`src/lib/smartSearch.ts`, `src/components/PdfTextLayer.tsx`, & `src/store/useDocumentStore.ts`)**:
+  - Mendeteksi secara cerdas halaman PDF hasil *scan* gambar (`detectIsScannedImagePdfPage` — memeriksa operator gambar raster vs minimnya teks digital, sehingga halaman kosong A4 `Ctrl+N` tidak membuang CPU, sementara PDF *scan* termasuk yang ber-watermark scanner pendek tetap terdeteksi akurat).
+  - Menjalankan antrean **Auto-OCR latar belakang berurutan (`scheduleBackgroundPageOcr`)** yang memprioritaskan halaman aktif lebih dulu begitu dokumen dibuka, sehingga **Zoom (`Meeting ID` + `Passcode`)**, **Google Meet / Teams**, **Jadwal Kalender `.ics`**, **Nomor WhatsApp**, **Tautan Web**, serta **Blok & Salin Teks (`Ctrl+C`)** langsung aktif sendiri tanpa perlu mengklik tombol OCR manual (dapat diatur lewat **`Simpan ▾ → Auto-OCR Halaman Scan`**).
+  - Memindahkan indikator status pemindaian OCR dari pojok kiri bawah ke **pojok kiri atas halaman** agar langsung terlihat pada mode zoom bawaan (*Pas Lebar*).
+- **Ketahanan OCR pada `Meeting ID` / `Passcode` & Penggabungan Judul `Hal + Agenda` (`src/lib/pdfDirectEditAndLinks.ts` & `src/lib/smartOfficeIntelligence.ts`)**:
+  - Mentoleransi salah baca karakter OCR umum pada label dan angka Zoom (`Meeting lD` / `1D`, huruf `O` pada digit ID rapat, `Passc0de`) serta menggabungkan `Hal: Undangan Rapat` dengan baris `Agenda: ...` agar judul ekspor kalender `.ics` & Google Calendar lebih spesifik.
+
 ## [2.6.0] - 2026-12-14
 
 ### Ditambahkan (7 Fitur Office Intelligence & Produktivitas Dokumen 100% Offline)

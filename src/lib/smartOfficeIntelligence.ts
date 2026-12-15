@@ -146,14 +146,35 @@ export function extractIndonesianMeetingSchedule(
   const fullText = stitchedRows.join('\n');
 
   // 1) Cari judul rapat dari Perihal / Hal / Agenda / Acara
-  let title = '';
+  let halTitle = '';
+  let agendaTitle = '';
   for (const row of stitchedRows) {
-    const subjMatch = row.match(/\b(?:perihal|hal|agenda|acara|topik)\s*[:=-]\s*(.{5,110})/i);
-    if (subjMatch) {
-      title = subjMatch[1].trim().replace(/\s+/g, ' ');
-      break;
+    if (!halTitle) {
+      const halMatch = row.match(/\b(?:perihal|hal)\s*[:=-]\s*(.{4,110})/i);
+      if (halMatch) {
+        halTitle = halMatch[1].trim().replace(/\s+/g, ' ').replace(/\.$/, '');
+      }
+    }
+    if (!agendaTitle) {
+      const agMatch = row.match(/\b(?:agenda|acara|topik)\s*[:=-]\s*(.{5,120})/i);
+      if (agMatch) {
+        agendaTitle = agMatch[1].trim().replace(/\s+/g, ' ').replace(/\.$/, '');
+      }
     }
   }
+
+  let title = '';
+  if (halTitle && agendaTitle) {
+    const isGenericHal =
+      halTitle.length <= 22 ||
+      /^(?:undangan(?:\s+rapat)?|rapat(?:\s+koordinasi)?|nota\s+dinas|pemberitahuan)$/i.test(
+        halTitle
+      );
+    title = isGenericHal ? `${halTitle}: ${agendaTitle}` : halTitle;
+  } else {
+    title = agendaTitle || halTitle;
+  }
+
   if (!title) {
     const headingRow = stitchedRows.find((r) =>
       /\b(?:undangan|rapat|koordinasi|sosialisasi|webinar|zoom)\b/i.test(r) && r.length >= 10 && r.length <= 100
@@ -161,7 +182,7 @@ export function extractIndonesianMeetingSchedule(
     title = headingRow ? headingRow.trim() : fallbackTitle;
   }
 
-  // 2) Cari tanggal: "14 Desember 2026" atau "14-15 Desember 2026" atau "14/12/2026" atau "2026-12-14"
+  // 2) Cari tanggal rapat (prioritaskan baris "Hari/Tanggal" / nama hari dibanding tanggal pembuatan surat "Jakarta, 8 Desember 2026")
   let year = 0;
   let month = 0;
   let day = 0;
@@ -172,27 +193,58 @@ export function extractIndonesianMeetingSchedule(
     `\\b(\\d{1,2})(?:\\s*[-–s/d.]+\\s*\\d{1,2})?\\s+(${monthNamesPattern})\\s+(20\\d{2})\\b`,
     'i'
   );
-  const namedMatch = fullText.match(namedDateRe);
-  if (namedMatch) {
-    day = parseInt(namedMatch[1], 10);
-    month = MONTH_MAP[namedMatch[2].toLowerCase()] ?? 0;
-    year = parseInt(namedMatch[3], 10);
-    dateLabel = namedMatch[0].trim();
+  const isoDateRe = /\b(20\d{2})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])\b/;
+  const slashDateRe = /\b(0?[1-9]|[12]\d|3[01])[/-](0?[1-9]|1[0-2])[/-](20\d{2})\b/;
+
+  const tryParseDateFromText = (source: string): boolean => {
+    const nm = source.match(namedDateRe);
+    if (nm) {
+      day = parseInt(nm[1], 10);
+      month = MONTH_MAP[nm[2].toLowerCase()] ?? 0;
+      year = parseInt(nm[3], 10);
+      dateLabel = nm[0].trim();
+      return Boolean(year && month && day);
+    }
+    const im = source.match(isoDateRe);
+    if (im) {
+      year = parseInt(im[1], 10);
+      month = parseInt(im[2], 10);
+      day = parseInt(im[3], 10);
+      dateLabel = im[0];
+      return true;
+    }
+    const sm = source.match(slashDateRe);
+    if (sm) {
+      day = parseInt(sm[1], 10);
+      month = parseInt(sm[2], 10);
+      year = parseInt(sm[3], 10);
+      dateLabel = sm[0];
+      return true;
+    }
+    return false;
+  };
+
+  // Prioritas A: Baris jadwal eksplisit ("Hari/Tanggal", nama hari Senin..Minggu, atau "Jadwal / Pelaksanaan")
+  const explicitScheduleRow = stitchedRows.find((r) =>
+    /\b(?:hari\s*\/?\s*tanggal|senin|selasa|rabu|kamis|jum'?at|sabtu|minggu|jadwal|pelaksanaan)\b/i.test(
+      r
+    ) && (namedDateRe.test(r) || isoDateRe.test(r) || slashDateRe.test(r))
+  );
+
+  if (explicitScheduleRow) {
+    tryParseDateFromText(explicitScheduleRow);
   } else {
-    const isoMatch = fullText.match(/\b(20\d{2})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])\b/);
-    if (isoMatch) {
-      year = parseInt(isoMatch[1], 10);
-      month = parseInt(isoMatch[2], 10);
-      day = parseInt(isoMatch[3], 10);
-      dateLabel = isoMatch[0];
+    // Prioritas B: Baris tanggal yang BUKAN titimangsa kota pembuatan surat ("Jakarta, 8 Desember 2026" / "Nomor : ...")
+    const nonHeaderDateRow = stitchedRows.find(
+      (r) =>
+        !/\b(?:nomor|lampiran)\s*[:=-]/i.test(r) &&
+        !/^[A-Z][a-zA-Z\s]{2,20},\s*\d{1,2}\s+/i.test(r.trim()) &&
+        (namedDateRe.test(r) || isoDateRe.test(r) || slashDateRe.test(r))
+    );
+    if (nonHeaderDateRow) {
+      tryParseDateFromText(nonHeaderDateRow);
     } else {
-      const slashMatch = fullText.match(/\b(0?[1-9]|[12]\d|3[01])[/-](0?[1-9]|1[0-2])[/-](20\d{2})\b/);
-      if (slashMatch) {
-        day = parseInt(slashMatch[1], 10);
-        month = parseInt(slashMatch[2], 10);
-        year = parseInt(slashMatch[3], 10);
-        dateLabel = slashMatch[0];
-      }
+      tryParseDateFromText(fullText);
     }
   }
 

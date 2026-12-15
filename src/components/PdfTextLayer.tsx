@@ -16,8 +16,11 @@ import {
   sampleCanvasPaperAndInkColors,
 } from '@/lib/pdfDirectEditAndLinks';
 import {
+  detectIsScannedImagePdfPage,
   ensurePageOcrTokens,
+  isPageOcrCached,
   peekCachedPageOcrTokens,
+  scheduleBackgroundPageOcr,
 } from '@/lib/smartSearch';
 import {
   copyPlainTextToClipboard,
@@ -69,6 +72,8 @@ export const PdfTextLayer: React.FC<PdfTextLayerProps> = ({
   const [justCopied, setJustCopied] = useState(false);
 
   const toolStyles = useDocumentStore((s) => s.toolStyles);
+  const activePageId = useDocumentStore((s) => s.activePageId);
+  const autoOcrScannedPages = useDocumentStore((s) => s.autoOcrScannedPages);
   const addAnnotation = useDocumentStore((s) => s.addAnnotation);
   const addAnnotationsBatch = useDocumentStore((s) => s.addAnnotationsBatch);
   const setEditModeOpen = useDocumentStore((s) => s.setEditModeOpen);
@@ -76,6 +81,27 @@ export const PdfTextLayer: React.FC<PdfTextLayerProps> = ({
   const setSelectedAnnotation = useDocumentStore((s) => s.setSelectedAnnotation);
   const setActivePage = useDocumentStore((s) => s.setActivePage);
   const showToast = useDocumentStore((s) => s.showToast);
+
+  // Sinkronisasi otomatis jika halaman selesai dipindai OCR dari proses latar belakang / Ctrl+F
+  useEffect(() => {
+    const onOcrUpdated = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ sourceDocId?: string; sourcePageIndex?: number }>).detail;
+      if (
+        !detail ||
+        (detail.sourceDocId === page.sourceDocId &&
+          detail.sourcePageIndex === page.sourcePageIndex)
+      ) {
+        const latest = peekCachedPageOcrTokens(page, 'ind+eng');
+        if (latest) {
+          setOcrTokens(latest);
+          setIsScannedWithoutText(false);
+          setOcrLoading(false);
+        }
+      }
+    };
+    window.addEventListener('hmw:ocr-page-updated', onOcrUpdated);
+    return () => window.removeEventListener('hmw:ocr-page-updated', onOcrUpdated);
+  }, [page]);
 
   // Render pdfjs-dist TextLayer untuk halaman PDF digital, atau deteksi halaman scan gambar
   useEffect(() => {
@@ -106,17 +132,20 @@ export const PdfTextLayer: React.FC<PdfTextLayerProps> = ({
         for (const item of textContent.items) {
           if ('str' in item && typeof item.str === 'string') {
             printableChars += item.str.trim().length;
-            if (printableChars >= 8) break;
+            if (printableChars >= 50) break;
           }
         }
 
-        if (printableChars < 8) {
-          // Halaman ini adalah PDF hasil scan / gambar tanpa teks digital bawaan
+        const isScannedPage = await detectIsScannedImagePdfPage(pdfPage, printableChars);
+        if (cancelled) return;
+
+        if (isScannedPage) {
+          // Halaman ini adalah PDF hasil scan / gambar (minim/tanpa teks digital bawaan)
           container.innerHTML = '';
           container.removeAttribute('data-main-rotation');
 
-          const cachedOcr = peekCachedPageOcrTokens(page, 'ind+eng');
-          if (cachedOcr && cachedOcr.length > 0) {
+          if (isPageOcrCached(page, 'ind+eng')) {
+            const cachedOcr = peekCachedPageOcrTokens(page, 'ind+eng') ?? [];
             setOcrTokens(cachedOcr);
             setIsScannedWithoutText(false);
           } else {
@@ -173,6 +202,40 @@ export const PdfTextLayer: React.FC<PdfTextLayerProps> = ({
     effectiveRotation,
     scale,
   ]);
+
+  // Auto-OCR Latar Belakang Otomatis pada halaman PDF hasil scan (prioritaskan halaman aktif lebih dulu)
+  useEffect(() => {
+    if (!inViewportRange || !isScannedWithoutText || !autoOcrScannedPages) {
+      return;
+    }
+    if (isPageOcrCached(page, 'ind+eng')) {
+      setOcrTokens(peekCachedPageOcrTokens(page, 'ind+eng') ?? []);
+      setIsScannedWithoutText(false);
+      return;
+    }
+
+    let alive = true;
+    const priorityDelayMs = page.id === activePageId ? 100 : 480;
+    const timer = window.setTimeout(() => {
+      if (!alive) return;
+      setOcrLoading(true);
+      scheduleBackgroundPageOcr(page, 'ind+eng', () => alive)
+        .then((tokens) => {
+          if (!alive) return;
+          setOcrTokens(tokens);
+          setIsScannedWithoutText(false);
+          setOcrLoading(false);
+        })
+        .catch(() => {
+          if (alive) setOcrLoading(false);
+        });
+    }, priorityDelayMs);
+
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+  }, [inViewportRange, isScannedWithoutText, autoOcrScannedPages, page, activePageId]);
 
   const ocrLines = useMemo(
     () => groupOcrTokensIntoSelectableLines(ocrTokens),
@@ -517,7 +580,7 @@ export const PdfTextLayer: React.FC<PdfTextLayerProps> = ({
         </div>
       )}
 
-      {/* Tombol Aktifkan Blok Teks OCR jika halaman berupa Gambar / Scan murni */}
+      {/* Lencana Status Auto-OCR / Tombol Aktifkan OCR jika halaman berupa Gambar / Scan */}
       {interactive && isScannedWithoutText && ocrLines.length === 0 && (
         <button
           type="button"
@@ -525,12 +588,12 @@ export const PdfTextLayer: React.FC<PdfTextLayerProps> = ({
           onMouseDown={(e) => e.stopPropagation()}
           onClick={handleEnableOcrTextSelection}
           disabled={ocrLoading}
-          title="Halaman ini berupa gambar/scan. Klik untuk mengaktifkan blok & salin teks dengan OCR offline."
+          title="Halaman ini berupa gambar/scan. OCR offline memindai teks, link Zoom, & nomor kontak secara otomatis."
         >
           {ocrLoading ? (
             <>
               <Loader2 size={12} className="spin-icon" />
-              <span>Memindai Teks OCR...</span>
+              <span>Memindai Teks &amp; Link OCR...</span>
             </>
           ) : (
             <>

@@ -347,10 +347,29 @@ export async function getEditableTextLinesForPage(
       }
 
       const grouped = groupRawTextRunsIntoEditableLines(runs, visualWidthPt, 'digital');
-      if (grouped.length > 0) {
+      const digitalChars = grouped.reduce((sum, l) => sum + l.text.trim().length, 0);
+      if (grouped.length > 0 && digitalChars >= 42) {
         if (allFontsResolved) {
           editableLinesCache.set(cacheKey, grouped);
         }
+        return grouped;
+      }
+
+      // Jika teks digital sangat minim (< 42 karakter, mis. hanya watermark scanner) dan ada token OCR, gabungkan dengan OCR
+      const ocrTokensWithStub = peekCachedPageOcrTokens(page, 'ind+eng');
+      if (ocrTokensWithStub && ocrTokensWithStub.length > 0) {
+        const ocrRuns: RawPdfTextRun[] = ocrTokensWithStub.map((t) => ({
+          text: t.text,
+          box: t.box,
+          fontSizePt: Math.max(8, Math.round(t.box.height * visualHeightPt * 0.82)),
+          fontFamily: 'Helvetica',
+          bold: false,
+          italic: false,
+        }));
+        return [...grouped, ...groupRawTextRunsIntoEditableLines(ocrRuns, visualWidthPt, 'ocr')];
+      }
+
+      if (grouped.length > 0) {
         return grouped;
       }
     } catch {
@@ -793,16 +812,16 @@ export function extractZoomMeetingsFromTextLines(
   }
 
   const MEETING_ID_INLINE_RE =
-    /\b(?:meeting\s*id|zoom\s*id|id\s*(?:meeting|rapat|zoom)|no(?:mor|\.)?\s*meeting)\s*(?:[:=-]\s*|\s+)(\d{3,4}(?:[\s.-]?\d{3,4}){1,2})\b/gi;
+    /\b(?:m[e3]{1,2}t[iIl1|]ng\s*[iIl1|]d|z[o0]{2}m\s*[iIl1|]d|[iIl1|]d\s*(?:m[e3]{1,2}t[iIl1|]ng|rapat|z[o0]{2}m)|no(?:mor|\.)?\s*m[e3]{1,2}t[iIl1|]ng)\s*(?:[:=;-]\s*|\s+)([0-9Oo]{3,4}(?:[\s.-]?[0-9Oo]{3,4}){1,2})\b/gi;
   const MEETING_ID_LABEL_ONLY_RE =
-    /\b(?:meeting\s*id|zoom\s*id|id\s*(?:meeting|rapat|zoom)|no(?:mor|\.)?\s*meeting)\s*[:=-]?\s*$/i;
-  const BARE_ID_VALUE_RE = /^[:=-]?\s*(\d{3,4}(?:[\s.-]?\d{3,4}){1,2})\b/;
+    /\b(?:m[e3]{1,2}t[iIl1|]ng\s*[iIl1|]d|z[o0]{2}m\s*[iIl1|]d|[iIl1|]d\s*(?:m[e3]{1,2}t[iIl1|]ng|rapat|z[o0]{2}m)|no(?:mor|\.)?\s*m[e3]{1,2}t[iIl1|]ng)\s*[:=;-]?\s*$/i;
+  const BARE_ID_VALUE_RE = /^[:=;-]?\s*([0-9Oo]{3,4}(?:[\s.-]?[0-9Oo]{3,4}){1,2})\b/;
 
   const PASSCODE_INLINE_RE =
-    /\b(?:pass\s*code|passcode|password|kode\s*(?:sandi|akses|passcode)|kata\s*sandi|sandi(?:\s+(?:rapat|zoom|meeting))?|pwd)\s*(?:[:=-]\s*|\s+)([A-Za-z0-9@#$%&*!._+-]{2,28}(?:\s+\d{2,4}){0,2})/gi;
+    /\b(?:pass\s*c[o0]de|passc[o0]de|passw[o0]rd|k[o0]de\s*(?:sandi|akses|passc[o0]de)|kata\s*sandi|sandi(?:\s+(?:rapat|z[o0]{2}m|m[e3]{1,2}t[iIl1|]ng))?|pwd)\s*(?:[:=;-]\s*|\s+)([A-Za-z0-9@#$%&*!._+-]{2,28}(?:\s+\d{2,4}){0,2})/gi;
   const PASSCODE_LABEL_ONLY_RE =
-    /\b(?:pass\s*code|passcode|password|kode\s*(?:sandi|akses|passcode)|kata\s*sandi|sandi(?:\s+(?:rapat|zoom|meeting))?)\s*[:=-]?\s*$/i;
-  const BARE_PASSCODE_VALUE_RE = /^[:=-]?\s*([A-Za-z0-9@#$%&*!._+-]{2,28})\b/;
+    /\b(?:pass\s*c[o0]de|passc[o0]de|passw[o0]rd|k[o0]de\s*(?:sandi|akses|passc[o0]de)|kata\s*sandi|sandi(?:\s+(?:rapat|z[o0]{2}m|m[e3]{1,2}t[iIl1|]ng))?)\s*[:=;-]?\s*$/i;
+  const BARE_PASSCODE_VALUE_RE = /^[:=;-]?\s*([A-Za-z0-9@#$%&*!._+-]{2,28})\b/;
 
   const STOP_WORDS = new Set([
     'tidak',
@@ -828,7 +847,7 @@ export function extractZoomMeetingsFromTextLines(
     let foundIdOnRow = false;
 
     while ((m = MEETING_ID_INLINE_RE.exec(row.text)) !== null) {
-      const digits = m[1].replace(/\D/g, '');
+      const digits = m[1].replace(/[Oo]/g, '0').replace(/\D/g, '');
       if (digits.length >= 9 && digits.length <= 11) {
         foundIdOnRow = true;
         idSignals.push({
@@ -844,7 +863,7 @@ export function extractZoomMeetingsFromTextLines(
       const nextRow = rows[rIdx + 1];
       const bm = nextRow.text.match(BARE_ID_VALUE_RE);
       if (bm) {
-        const digits = bm[1].replace(/\D/g, '');
+        const digits = bm[1].replace(/[Oo]/g, '0').replace(/\D/g, '');
         if (digits.length >= 9 && digits.length <= 11) {
           idSignals.push({
             digits,

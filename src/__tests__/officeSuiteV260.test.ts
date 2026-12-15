@@ -11,7 +11,10 @@ import {
   isGoogleMeetUrl,
   isMicrosoftTeamsUrl,
 } from '@/lib/smartOfficeIntelligence';
-import { extractAutoLinksFromTextLines } from '@/lib/pdfDirectEditAndLinks';
+import {
+  extractAutoLinksFromTextLines,
+  extractZoomMeetingsFromTextLines,
+} from '@/lib/pdfDirectEditAndLinks';
 import {
   consumePendingQuickFillText,
   formatIndonesianTodayDate,
@@ -152,6 +155,62 @@ describe('HMW PDF Studio v2.6.0 — 7 Fitur Office Intelligence & Produktivitas'
     setPendingQuickFillText('14 Desember 2026');
     expect(consumePendingQuickFillText()).toBe('14 Desember 2026');
     expect(consumePendingQuickFillText()).toBeNull();
+  });
+
+  it('mendeteksi Zoom Meeting ID 10-digit + Passcode + Agenda + WhatsApp dari hasil OCR Nota Dinas scan (v2.6.1)', () => {
+    const scannedOcrLines = [
+      {
+        text: 'Nomor : B/1675/SJ-ND.9/IND/XII/2026 Jakarta, 8 Desember 2026',
+        box: { x: 0.14, y: 0.15, width: 0.72, height: 0.016 },
+      },
+      {
+        text: 'Hal : Undangan Rapat',
+        box: { x: 0.14, y: 0.19, width: 0.32, height: 0.016 },
+      },
+      {
+        text: 'Hari/Tanggal : Selasa, 15 Desember 2026',
+        box: { x: 0.19, y: 0.39, width: 0.44, height: 0.016 },
+      },
+      {
+        text: 'Waktu : 10.00 WIB s.d selesai',
+        box: { x: 0.19, y: 0.41, width: 0.36, height: 0.016 },
+      },
+      {
+        text: 'Zoom PIH, Breakout Room Fasilitasi',
+        box: { x: 0.35, y: 0.49, width: 0.38, height: 0.016 },
+      },
+      {
+        // Uji ketahanan salah baca karakter OCR: "Meeting lD", "31O" (huruf O), dan "Passc0de"
+        text: 'Meeting lD: 31O 001 0003, Passc0de: Halal',
+        box: { x: 0.35, y: 0.515, width: 0.44, height: 0.016 },
+      },
+      {
+        text: 'Agenda : Pembahasan Pembentukan Halal Hub Barang Gunaan.',
+        box: { x: 0.19, y: 0.54, width: 0.62, height: 0.016 },
+      },
+      {
+        text: 'Ardian Yudiartono (HP. 081931772774).',
+        box: { x: 0.14, y: 0.58, width: 0.42, height: 0.016 },
+      },
+    ];
+
+    const zoomFound = extractZoomMeetingsFromTextLines(scannedOcrLines);
+    expect(zoomFound).toHaveLength(1);
+    expect(zoomFound[0].meetingIdDigits).toBe('3100010003');
+    expect(zoomFound[0].meetingIdFormatted).toBe('310 001 0003');
+    expect(zoomFound[0].joinUrl).toBe('https://zoom.us/j/3100010003');
+    expect(zoomFound[0].passcode).toBe('Halal');
+
+    const schedule = extractIndonesianMeetingSchedule(scannedOcrLines);
+    expect(schedule).toBeDefined();
+    expect(schedule?.title).toBe(
+      'Undangan Rapat: Pembahasan Pembentukan Halal Hub Barang Gunaan'
+    );
+    expect(schedule?.startUtcIsoCompact).toBe('20261215T030000Z');
+
+    const entities = extractSmartActionEntities(scannedOcrLines, new Set(['3100010003']));
+    const wa = entities.find((e) => e.kind === 'phone-wa');
+    expect(wa?.waUrl).toBe('https://wa.me/6281931772774');
   });
 
   it('mengelola Editor Daftar Isi (Bookmark), menyimpan /Outlines PDF standar ISO, & memulihkan sesi tab', async () => {
